@@ -12,7 +12,7 @@ import argparse
 import importlib
 import shutil
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import config
@@ -114,7 +114,7 @@ def archive_outputs(label: str) -> Path:
 
 
 def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = None,
-        stories: list[dict] | None = None) -> dict:
+        stories: list[dict] | None = None, publish_at: datetime | None = None) -> dict:
     """Build (and optionally upload) one video. Returns its script + video id."""
     from scripts import fetch_archive, generate_script, generate_voice, render_video
 
@@ -156,8 +156,11 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
 
         log.info("=== 5/5 Upload ===")
         video_id = youtube_uploader.upload(config.FINAL_VIDEO, meta["title"], meta["description"],
-                                           meta["tags"], config.THUMBNAIL_FILE, args.privacy)
+                                           meta["tags"], config.THUMBNAIL_FILE, args.privacy,
+                                           publish_at=publish_at)
         meta["video_id"] = video_id
+        if publish_at:
+            meta["publish_at"] = publish_at.isoformat()
         write_json(config.METADATA_FILE, meta)
 
     if not args.dry_run or args.record_dry_run:
@@ -172,9 +175,24 @@ def run_daily(args: argparse.Namespace) -> int:
     expands the same three stories as chapters. A failed Short does not stop the rest."""
     done: list[dict] = []
     failures = 0
+    gap = timedelta(hours=args.publish_gap)
+    base: datetime | None = None   # set when the first video uploads
+
+    def slot(i: int) -> datetime | None:
+        """Video i goes public at first-upload time + i * gap (0 = immediately)."""
+        nonlocal base
+        if gap.total_seconds() <= 0 or args.dry_run:
+            return None
+        if base is None:
+            base = datetime.now(timezone.utc)
+            return None
+        return max(base + i * gap, datetime.now(timezone.utc))
+
+    slot_index = 0
     for theme in config.THEMES:
         try:
-            script = run(args, "short", theme)
+            script = run(args, "short", theme, publish_at=slot(slot_index))
+            slot_index += 1
             archive_outputs(f"short_{theme}")
             done.append(script)
         except Exception as exc:
@@ -185,7 +203,7 @@ def run_daily(args: argparse.Namespace) -> int:
             stories = None
         else:
             stories = done or None  # with no Shorts, Gemini picks the stories itself
-        run(args, "long", None, stories)
+        run(args, "long", None, stories, publish_at=slot(max(slot_index, 3)))
         archive_outputs("long_compilation")
     except Exception as exc:
         failures += 1
@@ -204,6 +222,8 @@ def main() -> int:
     ap.add_argument("--keep-temp", action="store_true", help="do not clear temp/ before running")
     ap.add_argument("--check", action="store_true", help="verify FFmpeg and Python packages, then exit")
     ap.add_argument("--theme", choices=list(config.THEMES), default=None, help="force a theme (single video)")
+    ap.add_argument("--publish-gap", type=float, default=config.PUBLISH_GAP_HOURS,
+                    help="daily batch: hours between videos going public (0 = all at once)")
     ap.add_argument("--daily", action="store_true",
                     help="3 Shorts (one per theme) + 1 long video expanding those stories")
     args = ap.parse_args()

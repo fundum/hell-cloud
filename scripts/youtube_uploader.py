@@ -103,7 +103,12 @@ def clean_tags(tags: list[str], limit: int = 480) -> list[str]:
 # Upload
 # ---------------------------------------------------------------------------
 def upload(video: Path, title: str, description: str, tags: list[str],
-           thumbnail: Path | None = None, privacy: str | None = None) -> str:
+           thumbnail: Path | None = None, privacy: str | None = None,
+           publish_at: "datetime | None" = None) -> str:
+    """publish_at: for public uploads, let YouTube make the video public at this time
+    (uploaded as private + scheduled). Ignored if it is less than 10 minutes away."""
+    from datetime import datetime, timedelta, timezone
+
     from googleapiclient.discovery import build
     from googleapiclient.errors import HttpError
     from googleapiclient.http import MediaFileUpload
@@ -128,6 +133,10 @@ def upload(video: Path, title: str, description: str, tags: list[str],
             "containsSyntheticMedia": config.YOUTUBE_SYNTHETIC_MEDIA,
         },
     }
+    if publish_at and privacy == "public" and publish_at > datetime.now(timezone.utc) + timedelta(minutes=10):
+        body["status"]["privacyStatus"] = "private"
+        body["status"]["publishAt"] = publish_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        log.info("Scheduled to go public at %s UTC", body["status"]["publishAt"][:16])
     media = MediaFileUpload(str(video), mimetype="video/mp4", chunksize=8 * 1024 * 1024, resumable=True)
     request = yt.videos().insert(part="snippet,status", body=body, media_body=media)
     response, retries = None, 0

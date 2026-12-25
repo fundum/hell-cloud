@@ -324,6 +324,8 @@ FONT_CANDIDATES_BOLD = [
 # YouTube
 # ---------------------------------------------------------------------------
 YOUTUBE_PRIVACY = os.getenv("YOUTUBE_PRIVACY", "public")
+# Daily batch: videos go public this many hours apart (YouTube scheduled publishing).
+PUBLISH_GAP_HOURS = float(os.getenv("PUBLISH_GAP_HOURS", "2"))
 YOUTUBE_CATEGORY_ID = "27"         # Education
 YOUTUBE_SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",

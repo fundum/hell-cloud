@@ -23,6 +23,10 @@ on:
         type: choice
         options: [public, unlisted, private]
         default: public
+      publish_gap:
+        description: "Daily batch: hours between videos going public (0 = all at once)"
+        type: string
+        default: "2"
       dry_run:
         description: "Build the video but skip the upload"
         type: boolean
@@ -65,7 +69,7 @@ jobs:
 
       - name: Build (and upload) video
         run: |
-          ARGS="--privacy ${{ inputs.privacy || 'public' }}"
+          ARGS="--privacy ${{ inputs.privacy || 'public' }} --publish-gap ${{ inputs.publish_gap || '2' }}"
           if [ "${{ inputs.mode || 'daily' }}" = "daily" ]; then
             ARGS="$ARGS --daily"
           else
