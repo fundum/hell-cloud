@@ -75,7 +75,9 @@ python main.py --check
 python main.py --mock --dry-run --format short
 
 # 6. Real run with Gemini (free key: https://aistudio.google.com/apikey)
-$env:GEMINI_API_KEY = "your-key"
+#    Put the key in the .env file in this folder (copy .env.example to .env if it's missing):
+#    GEMINI_API_KEY=your-key        <- .env is gitignored, never uploaded
+notepad .env
 python main.py --format short --theme wait_that_was_real --dry-run
 python main.py --format long --dry-run
 python main.py --daily --dry-run        # the full daily batch: 3 Shorts + 1 long

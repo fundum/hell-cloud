@@ -9,6 +9,15 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+# Load local secrets from a .env file next to this one (gitignored, never uploaded).
+# On GitHub Actions there is no .env; the values come from repository secrets instead.
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
+except ImportError:  # python-dotenv not installed: plain environment variables still work
+    pass
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
