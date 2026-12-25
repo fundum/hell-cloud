@@ -205,8 +205,8 @@ VIDEO_CLIP_SECONDS = 16            # length trimmed from remote archival films
 # Moving footage first: every shot tries a film clip before falling back to a still.
 # One downloaded clip feeds several shots (cut from different points in the clip).
 SHOTS_PER_CLIP = 3
-MAX_VIDEOS = {"short": int(os.getenv("MAX_VIDEOS_SHORT", "12")),
-              "long": int(os.getenv("MAX_VIDEOS_LONG", "40"))}
+MAX_VIDEOS = {"short": int(os.getenv("MAX_VIDEOS_SHORT", "16")),
+              "long": int(os.getenv("MAX_VIDEOS_LONG", "50"))}
 REMOTE_TRIM_TIMEOUT = 150          # seconds for ffmpeg to grab a remote clip
 SEARCH_RESULTS_PER_QUERY = 12
 MAX_ASSET_REUSE = 2                # times one still may appear (new motion)
@@ -291,7 +291,7 @@ FONT_CANDIDATES_BOLD = [
 # ---------------------------------------------------------------------------
 # YouTube
 # ---------------------------------------------------------------------------
-YOUTUBE_PRIVACY = os.getenv("YOUTUBE_PRIVACY", "private")
+YOUTUBE_PRIVACY = os.getenv("YOUTUBE_PRIVACY", "public")
 YOUTUBE_CATEGORY_ID = "27"         # Education
 YOUTUBE_SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",

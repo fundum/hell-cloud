@@ -9,7 +9,7 @@ A zero-cost pipeline that writes, narrates, assembles and uploads 20th-century a
 
 That's 4 uploads a day. Each upload costs about 1,650 units of the YouTube API's default free quota of 10,000 units a day.
 
-**Moving footage comes first.** Each shot tries to get a real archival film clip (Internet Archive / Prelinger, NASA, Wikimedia Commons) before it falls back to a still photo with Ken Burns motion. One downloaded clip can feed up to three shots, each cut from a different point in the clip.
+**Moving footage comes first.** Each shot tries to get a real archival film clip (Internet Archive / Prelinger, NASA, Wikimedia Commons) before it falls back to a still photo. It tries every search phrase in the story, then reuses spare cuts from clips it already found; a still photo with Ken Burns motion is the last resort. One downloaded clip can feed up to three shots, each cut from a different point in the clip.
 
 | Step | Tool | Output |
 |---|---|---|
@@ -17,7 +17,7 @@ That's 4 uploads a day. Each upload costs about 1,650 units of the YouTube API's
 | 2. Voiceover + word-timed captions | `edge-tts` (Andrew Multilingual, falls back to Ryan GB), rate +5%, pitch -2Hz | `temp/voice.mp3`, `temp/captions.ass` |
 | 3. Archival media (licence-checked, film first) | Internet Archive, Wikimedia Commons, NASA Images, Library of Congress | `temp/media/`, `output/credits.txt` |
 | 4. Render | FFmpeg: Ken Burns, crossfades, grain + vignette, captions, loudnorm, ambient bed at -24 dB | `output/final.mp4`, `output/thumbnail.jpg` |
-| 5. Upload | YouTube Data API v3 (default `private`) | video ID, logged in `state/history.json` |
+| 5. Upload | YouTube Data API v3 (default `public`) | video ID, logged in `state/history.json` |
 
 ## Channel concept
 
@@ -139,11 +139,11 @@ To run it by hand, go to **Actions → Daily archive video → Run workflow**. M
    - URL: `https://api.github.com/repos/fundum/hell-cloud/actions/workflows/daily_archive_video.yml/dispatches`
    - Method: `POST`
    - Headers: `Accept: application/vnd.github+json`, `Authorization: Bearer <token>`, `X-GitHub-Api-Version: 2022-11-28`, `Content-Type: application/json`
-   - Body: `{"ref":"main","inputs":{"mode":"daily","privacy":"private","dry_run":"false"}}`
+   - Body: `{"ref":"main","inputs":{"mode":"daily","privacy":"public","dry_run":"false"}}`
    - Schedule: once a day. The run makes all 4 videos.
 3. GitHub replies `204 No Content` when the run has started.
 
-Uploads stay `private` until you change `privacy` to `public` (or `unlisted`) in the body.
+Uploads are `public` by default. Use `"privacy":"private"` in the body to review videos before publishing.
 
 ## Tuning
 
@@ -153,9 +153,9 @@ Everything is in `config.py`. These environment variables override the most comm
 |---|---|---|
 | `GEMINI_MODEL` | `gemini-3.8-flash` | primary model (fallbacks are in config; retired models are skipped automatically) |
 | `TTS_VOICE` | `en-US-AndrewMultilingualNeural` | narrator (`en-GB-RyanNeural` is the fallback) |
-| `YOUTUBE_PRIVACY` | `private` | default privacy status |
+| `YOUTUBE_PRIVACY` | `public` | default privacy status |
 | `ALLOW_CC_BY_SA` | `false` | also accept CC BY-SA media |
-| `MAX_VIDEOS_SHORT` / `MAX_VIDEOS_LONG` | `12` / `40` | most film clips downloaded per video |
+| `MAX_VIDEOS_SHORT` / `MAX_VIDEOS_LONG` | `16` / `50` | most film clips downloaded per video |
 | `ARCHIVE_OPEN_VIDEO_SEARCH` | `false` | also take videos from uncurated Internet Archive uploads (riskier) |
 | `FETCH_BUDGET_SECONDS` | `1200` | time limit for media search; after it, stills already found are reused |
 | `USER_AGENT` | generic | add your own contact info if Wikimedia asks |
@@ -174,4 +174,4 @@ Everything is in `config.py`. These environment variables override the most comm
 
 - The narration voice is synthetic, and the description says so. If you'd rather tick YouTube's altered/synthetic content box automatically, set `YOUTUBE_SYNTHETIC_MEDIA=true`.
 - NASA material is generally not copyrighted, but the pipeline never implies NASA endorsement, and it skips items whose metadata mentions a copyright.
-- Gemini can make factual mistakes. Uploads default to `private` so you can review each video before publishing.
+- Gemini can make factual mistakes, and uploads go out `public` by default. To review videos first, run with privacy `private`.

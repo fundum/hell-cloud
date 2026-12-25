@@ -549,6 +549,7 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
     extra_q = script.get("search_queries", [])
     f = Fetcher()
     plan = []
+    clip_load: dict[str, int] = {}   # shots assigned to each film clip so far
     for i, seg in enumerate(script["narration_segments"]):
         n_shots = max(1, math.ceil(slots[i] / spec["shot_max"]))
         log.info("Segment %d/%d: %d shot(s), visual %r", i + 1, len(slots), n_shots, seg["visual"])
@@ -557,22 +558,36 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
         queries += [simplify(q) for q in queries]  # looser variants when exact phrases miss
         queries = list(dict.fromkeys(q for q in queries if q))
         ids: list[str] = []
-        # 1) moving footage first - each clip covers up to SHOTS_PER_CLIP shots
+        # 1) moving footage first - each clip covers up to SHOTS_PER_CLIP shots.
+        #    Try the segment's phrases, then every search phrase of the whole story.
         want_clips = math.ceil(n_shots / config.SHOTS_PER_CLIP)
+        story_q = extra_q + [simplify(q) for q in extra_q]
+        video_queries = list(dict.fromkeys(q for q in queries + story_q if q))
         clips: list[str] = []
-        for q in queries:
+        for q in video_queries:
             room = min(want_clips - len(clips), config.MAX_VIDEOS[fmt] - f.videos)
-            if room <= 0:
+            if room <= 0 or f.out_of_time:
                 break
             clips += f.take(q, "video", room)
+        # 2) still short? borrow spare cuts from clips already found for this story
+        if len(clips) < want_clips:
+            spare = [a for a, rec in f.assets.items() if rec["kind"] == "video"
+                     and a not in clips and clip_load.get(a, 0) < config.SHOTS_PER_CLIP]
+            spare.sort(key=lambda a: clip_load.get(a, 0))
+            clips += spare[: want_clips - len(clips)]
         for k in range(n_shots):  # interleave clips so cuts alternate sources
             if clips and k < len(clips) * config.SHOTS_PER_CLIP:
-                ids.append(clips[k % len(clips)])
-        # 2) stills only for what film could not cover
+                a = clips[k % len(clips)]
+                ids.append(a)
+                clip_load[a] = clip_load.get(a, 0) + 1
+        # 3) stills only as a last resort
         for q in queries:
             if len(ids) >= n_shots:
                 break
             ids += f.take(q, "image", n_shots - len(ids))
+        if len(ids) < n_shots:
+            log.info("  segment %d: %d/%d shots are film", i + 1,
+                     sum(1 for a in ids if f.assets[a]["kind"] == "video"), n_shots)
         plan.append({"index": i, "slot": round(slots[i], 3), "shots": n_shots, "assets": ids})
 
     if not f.assets:
