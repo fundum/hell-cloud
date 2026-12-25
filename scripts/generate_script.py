@@ -1,0 +1,346 @@
+"""Pick a fascinating 20th-century story with Gemini and write original narration.
+
+Output: temp/script.json with keys
+    title, year, theme, topic_key, hook, thumbnail_text,
+    narration_segments[{text, visual}], search_queries[], description, tags[]
+"""
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import re
+import sys
+import time
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import config  # noqa: E402
+from scripts.utils import blocked_terms_in, get_logger, read_json, write_json  # noqa: E402
+
+log = get_logger("script")
+
+SYSTEM_INSTRUCTION = f"""You are the head writer of "{config.CHANNEL_NAME}", a YouTube channel that
+brings real 20th-century archival footage and photographs back to life with warm, curious,
+original documentary storytelling. You write narration that sounds like a great museum
+guide: vivid, specific, accurate, never sensational filler. You never invent quotes, names,
+numbers or events; when a detail is uncertain you say so ("reportedly", "records suggest").
+"""
+
+MOCK_SCRIPT = {
+    "title": "1969: The Night 600 Million People Watched One Grainy Picture",
+    "year": "1969",
+    "theme": "lost_nature_missions",
+    "topic_key": "apollo-11-tv-broadcast-1969",
+    "hook": "In 1969, one blurry black-and-white picture stopped the entire planet.",
+    "thumbnail_text": "ONE GRAINY PICTURE",
+    "narration_segments": [
+        {"text": "In July 1969, one blurry black-and-white picture stopped the entire planet. "
+                 "Families crowded around tiny television sets, waiting for a signal from a quarter of a million miles away.",
+         "visual": "Apollo 11 launch Saturn V"},
+        {"text": "The camera that sent it was a slow-scan device bolted to the side of the lunar module. "
+                 "Its pictures were so unusual that ordinary broadcasters could not use them directly.",
+         "visual": "Apollo 11 lunar module Eagle"},
+        {"text": "So engineers in Australia and California pointed a regular TV camera at a monitor, "
+                 "and filmed the screen. That second-hand image is the one the world remembers.",
+         "visual": "Parkes radio telescope Apollo"},
+        {"text": "When Neil Armstrong stepped onto the dusty surface, the ghostly figure on screen "
+                 "was barely more than a shadow. Yet hundreds of millions of people leaned closer.",
+         "visual": "Apollo 11 Armstrong lunar surface"},
+        {"text": "Back in Houston, mission control was a room of slide rules, headsets and paper "
+                 "checklists, guiding two men with computers weaker than a modern calculator.",
+         "visual": "Apollo mission control Houston 1969"},
+        {"text": "Look closely at those old frames today, and you are seeing more than the Moon. "
+                 "You are seeing the moment the whole world shared one picture at the same time.",
+         "visual": "Earth seen from Apollo 11"},
+    ],
+    "search_queries": ["Apollo 11", "Saturn V launch 1969", "lunar module", "mission control 1969",
+                       "Apollo 11 television", "Earthrise"],
+    "description": "In July 1969 a grainy, slow-scan television picture travelled from the Moon to "
+                   "living rooms across the world. Here is the surprisingly low-tech story of how that "
+                   "image reached us, told with public-domain NASA archival material.",
+    "tags": ["Apollo 11", "1969", "moon landing", "NASA history", "vintage TV", "space history",
+             "archival footage", "20th century", "history documentary"],
+}
+
+
+# ---------------------------------------------------------------------------
+# History helpers
+# ---------------------------------------------------------------------------
+# Stories made earlier in this same process (e.g. a --daily batch dry run), so the
+# three Shorts never repeat each other even before history.json is written.
+SESSION_VIDEOS: list[dict] = []
+
+
+def load_history() -> dict:
+    data = read_json(config.HISTORY_FILE, default=None)
+    if not isinstance(data, dict):
+        data = {"videos": []}
+    data.setdefault("videos", [])
+    known = {v.get("topic_key") for v in data["videos"]}
+    data["videos"] += [v for v in SESSION_VIDEOS if v.get("topic_key") not in known]
+    return data
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9 ]+", "", (text or "").lower()).strip()
+
+
+def is_duplicate(script: dict, history: dict) -> str | None:
+    key = _norm(script.get("topic_key", ""))
+    title = _norm(script.get("title", ""))
+    for v in history.get("videos", []):
+        if key and key == _norm(v.get("topic_key", "")):
+            return f"topic_key matches past video '{v.get('title')}'"
+        if title and difflib.SequenceMatcher(None, title, _norm(v.get("title", ""))).ratio() > 0.85:
+            return f"title too similar to past video '{v.get('title')}'"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Prompt
+# ---------------------------------------------------------------------------
+def build_prompt(fmt: str, history: dict, avoid_note: str = "", theme: str | None = None,
+                 stories: list[dict] | None = None) -> str:
+    spec = config.FORMATS[fmt]
+    w_lo, w_hi = spec["words"]
+    s_lo, s_hi = spec["segments"]
+    past = [f"- {v.get('title')} [{v.get('topic_key', '')}]"
+            for v in history.get("videos", [])[-config.HISTORY_PROMPT_LIMIT:]]
+    past_block = "\n".join(past) if past else "- (none yet)"
+    themes = "\n".join(f'{i}. "{t["label"]}" (id: {k}): {t["brief"]}'
+                       for i, (k, t) in enumerate(config.THEMES.items(), 1))
+    kind = ("a vertical YouTube Short (about 50 seconds)" if fmt == "short"
+            else "a long-form YouTube documentary (about 9-10 minutes)")
+    if stories:
+        listed = "\n".join(f'{i}. "{s["title"]}" - {s.get("hook", "")}' for i, s in enumerate(stories, 1))
+        task = f"""Today is {date.today().isoformat()}. Today's channel Shorts told these TRUE
+20th-century stories:
+{listed}
+
+Write {kind} that tells ALL of these stories in much greater depth, as one chapter per
+story (same order), with a short cold-open hook before chapter 1 and a closing reflection
+that links them. Add fresh details, context and human moments the Shorts had no room for.
+Mark the first segment of every chapter with a "chapter" field: a 2-6 word chapter title
+(the cold open's chapter is "Intro"). The title should unify the stories with a year or
+decade hook (e.g. "1950s-1960s: Three Things Everyone Did That Vanished").
+Use topic_key "compilation-{date.today().isoformat()}".
+Themes for reference:
+{themes}
+"""
+    else:
+        focus = (f'\nThis video MUST belong to theme "{config.THEMES[theme]["label"]}" (id: {theme}).'
+                 if theme in config.THEMES else "")
+        task = f"""Today is {date.today().isoformat()}. Pick the single most fascinating, viral-worthy TRUE
+story from the 20th century (1900-1999) for {kind}. You have full creative freedom
+across - and may blend - these three themes:
+{themes}
+{focus}"""
+    return task + f"""
+MOVING FOOTAGE MATTERS MOST: viewers watch real archival film far longer than still photos,
+so prefer stories that surely have public-domain FILM (Prelinger/educational/industrial films,
+newsreels, NASA mission footage, expedition reels, home movies).
+
+Choose something with strong visual potential in PUBLIC-DOMAIN archives (NASA, Wikimedia
+Commons, Internet Archive / Prelinger, Library of Congress): photos, newsreels, educational
+films, expedition footage.
+
+GUARDRAIL (light touch): avoid political and confidential/classified material - elections,
+political figures as the subject, policy debates, classified or leaked documents, espionage,
+partisan propaganda, war atrocities. Historical context is fine in passing, but the story's
+centre must be culture, science, nature, daily life, inventions or wonder.
+
+Do NOT repeat any of these past stories (pick a clearly different story):
+{past_block}
+{avoid_note}
+
+WRITING RULES
+- Title: start with a year or decade curiosity hook, e.g. {json.dumps(config.TITLE_EXAMPLES[:2])}.
+  Max 90 characters. No clickbait lies, no ALL CAPS words except the year.
+- Narration: ORIGINAL storytelling in second person / present-tense moments where it helps,
+  {w_lo}-{w_hi} words total, split into {s_lo}-{s_hi} segments of roughly equal length.
+  Segment 1 is the hook: open with the most surprising concrete detail in the first sentence.
+  The last segment lands a satisfying reflection (no "like and subscribe").
+  Plain spoken English, short sentences, no lists, no stage directions, no emojis,
+  no markdown, spell numbers the way a narrator would say them.
+- For EVERY segment give a "visual": a short, concrete archive search phrase (2-4 words)
+  naming real searchable things that were FILMED - places, objects, vehicles, animals,
+  missions, activities - e.g. "Bombay tram", "thylacine Hobart zoo", "Apollo 8 launch",
+  "telephone switchboard operators". Avoid abstract words and long phrases.
+- "search_queries": 6-10 extra concrete archive search phrases for the whole story.
+- "description": 2 short paragraphs (max 900 characters) summarising the story for YouTube.
+  No links, no hashtags, no angle brackets.
+- "tags": 12-20 lowercase-friendly tags, no "#".
+- "thumbnail_text": 2-5 punchy words for the thumbnail (no year; the year gets its own badge).
+- "year": the year or decade shown in the title, e.g. "1958" or "1920s".
+- "topic_key": short kebab-case slug identifying this exact story.
+
+Return ONLY a JSON object with exactly these keys:
+{{"title": str, "year": str, "theme": one of {list(config.THEMES)}, "topic_key": str,
+ "hook": str, "thumbnail_text": str,
+ "narration_segments": [{{"text": str, "visual": str, "chapter": str (optional)}}, ...],
+ "search_queries": [str, ...], "description": str, "tags": [str, ...]}}"""
+
+
+# ---------------------------------------------------------------------------
+# Gemini call with retries + model fallback
+# ---------------------------------------------------------------------------
+def _call_gemini(prompt: str) -> str:
+    if not config.GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY is not set (use --mock to test without it).")
+    from google import genai
+    from google.genai import errors as genai_errors
+    from google.genai import types
+
+    client = genai.Client(api_key=config.GEMINI_API_KEY)
+    models = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS if m != config.GEMINI_MODEL]
+    gen_config = types.GenerateContentConfig(
+        system_instruction=SYSTEM_INSTRUCTION,
+        temperature=config.GEMINI_TEMPERATURE,
+        response_mime_type="application/json",
+        max_output_tokens=16384,
+    )
+    last_exc: Exception | None = None
+    for model in models:
+        for attempt in range(1, config.GEMINI_MAX_RETRIES + 1):
+            try:
+                log.info("Asking %s (attempt %d)", model, attempt)
+                resp = client.models.generate_content(model=model, contents=prompt, config=gen_config)
+                text = resp.text or ""
+                if text.strip():
+                    return text
+                raise RuntimeError("empty response")
+            except genai_errors.APIError as exc:
+                last_exc = exc
+                code = getattr(exc, "code", None)
+                log.warning("Gemini %s error %s: %s", model, code, str(exc)[:200])
+                if code in (429, 500, 502, 503, 504):
+                    time.sleep(min(60, 8 * attempt * attempt))
+                    continue
+                break  # 400/403/404: try next model
+            except Exception as exc:  # network hiccup or empty body
+                last_exc = exc
+                log.warning("Gemini %s failed: %s", model, exc)
+                time.sleep(5 * attempt)
+    raise RuntimeError(f"All Gemini models failed: {last_exc}")
+
+
+def _parse_json(text: str) -> dict:
+    text = text.strip()
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        m = re.search(r"\{.*\}", text, re.S)
+        if not m:
+            raise
+        return json.loads(m.group(0))
+
+
+def validate(script: dict, fmt: str) -> dict:
+    """Normalise fields and raise ValueError when the script is unusable."""
+    required = ["title", "hook", "narration_segments", "description", "tags"]
+    for key in required:
+        if not script.get(key):
+            raise ValueError(f"missing '{key}'")
+    segs = []
+    for s in script["narration_segments"]:
+        if isinstance(s, str):
+            s = {"text": s, "visual": ""}
+        text = re.sub(r"\s+", " ", str(s.get("text", ""))).strip()
+        if text:
+            seg = {"text": text, "visual": str(s.get("visual", "")).strip()}
+            if s.get("chapter"):
+                seg["chapter"] = str(s["chapter"]).strip()[:60]
+            segs.append(seg)
+    if len(segs) < 3:
+        raise ValueError("too few narration segments")
+    script["narration_segments"] = segs
+    words = sum(len(s["text"].split()) for s in segs)
+    lo, hi = config.FORMATS[fmt]["words"]
+    if words < lo * 0.6 or words > hi * 1.6:
+        raise ValueError(f"narration length {words} words is far outside {lo}-{hi}")
+    script["title"] = re.sub(r"[<>]", "", str(script["title"])).strip()[:100]
+    script["description"] = re.sub(r"[<>]", "", str(script["description"])).strip()
+    tags = script.get("tags") or []
+    if isinstance(tags, str):
+        tags = tags.split(",")
+    script["tags"] = [re.sub(r"[<>,#]", "", str(t)).strip() for t in tags if str(t).strip()]
+    queries = script.get("search_queries") or []
+    script["search_queries"] = [str(q).strip() for q in queries if str(q).strip()]
+    for s in segs:  # make sure every segment has something to search for
+        if not s["visual"]:
+            s["visual"] = script["search_queries"][0] if script["search_queries"] else script["title"]
+    year = str(script.get("year") or "").strip()
+    if not year:
+        m = re.search(r"\b(19\d0s|19\d\d)\b", script["title"])
+        year = m.group(1) if m else ""
+    script["year"] = year
+    if script.get("theme") not in config.THEMES:
+        script["theme"] = "voices_everyday_life"
+    script["topic_key"] = str(script.get("topic_key") or script["title"]).strip()
+    script["thumbnail_text"] = str(script.get("thumbnail_text") or script["hook"])[:60]
+    script["format"] = fmt
+    script["word_count"] = words
+    hits = blocked_terms_in(script["title"], script["hook"], script["description"], script["tags"])
+    if hits:
+        raise ValueError(f"guardrail: topic touches blocked terms {hits}")
+    return script
+
+
+def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int = 4,
+             theme: str | None = None, stories: list[dict] | None = None) -> dict:
+    """theme: force one of config.THEMES (shorts). stories: for a long-form video,
+    the day's short stories to expand into chapters."""
+    history = load_history()
+    if mock:
+        # The sample is short-length; validate it as such whatever the format.
+        script = validate(json.loads(json.dumps(MOCK_SCRIPT)), "short")
+        script["format"] = fmt
+        if theme in config.THEMES:
+            script["theme"] = theme
+        write_json(config.SCRIPT_FILE, script)
+        log.info("Mock script written: %s", script["title"])
+        return script
+
+    avoid_note = ""
+    last_err: Exception | None = None
+    for i in range(1, attempts + 1):
+        try:
+            raw = _call_gemini(build_prompt(fmt, history, avoid_note, theme, stories))
+            script = validate(_parse_json(raw), fmt)
+            if theme in config.THEMES and not stories:
+                script["theme"] = theme
+            if stories:
+                script["theme"] = "compilation"
+                script["source_topics"] = [s.get("topic_key") for s in stories]
+            dup = None if stories else is_duplicate(script, history)
+            if dup:
+                raise ValueError(f"duplicate: {dup}")
+            write_json(config.SCRIPT_FILE, script)
+            SESSION_VIDEOS.append({"title": script["title"], "topic_key": script["topic_key"]})
+            log.info("Script ready: %s (%d words, %d segments)", script["title"],
+                     script["word_count"], len(script["narration_segments"]))
+            return script
+        except (ValueError, json.JSONDecodeError) as exc:
+            last_err = exc
+            log.warning("Attempt %d rejected: %s", i, exc)
+            avoid_note = (f"\nYour previous answer was rejected ({exc}). Pick a different, "
+                          "clearly non-political story and follow every rule exactly.")
+    raise RuntimeError(f"Could not get a valid script after {attempts} attempts: {last_err}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--format", choices=list(config.FORMATS), default=config.DEFAULT_FORMAT)
+    ap.add_argument("--mock", action="store_true", help="use a built-in sample (no API key)")
+    ap.add_argument("--theme", choices=list(config.THEMES), default=None)
+    args = ap.parse_args()
+    script = generate(args.format, mock=args.mock, theme=args.theme)
+    print(json.dumps(script, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

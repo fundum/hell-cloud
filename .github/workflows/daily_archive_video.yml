@@ -1,0 +1,95 @@
+name: Daily archive video
+
+# Triggered manually or by cron-job.org via the GitHub REST API (see README).
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "daily = 3 Shorts (one per theme) + 1 long chapter video; single = one video"
+        type: choice
+        options: [daily, single]
+        default: daily
+      format:
+        description: "single mode only: short (1080x1920) or long (1920x1080)"
+        type: choice
+        options: [short, long]
+        default: short
+      privacy:
+        description: "YouTube privacyStatus"
+        type: choice
+        options: [private, unlisted, public]
+        default: private
+      dry_run:
+        description: "Build the video but skip the upload"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: archive-video
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-liberation fonts-dejavu-core
+          ffmpeg -hide_banner -version | head -n 1
+
+      - name: Install Python packages
+        run: pip install -r requirements.txt
+
+      - name: Environment check
+        run: python main.py --check
+
+      - name: Build (and upload) video
+        run: |
+          ARGS="--privacy ${{ inputs.privacy || 'private' }}"
+          if [ "${{ inputs.mode || 'daily' }}" = "daily" ]; then
+            ARGS="$ARGS --daily"
+          else
+            ARGS="$ARGS --format ${{ inputs.format || 'short' }}"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          python main.py $ARGS
+
+      - name: Upload output as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ github.run_number }}
+          path: |
+            output/
+            temp/script.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Commit history
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/history.json
+          if git diff --cached --quiet; then echo "No history change"; exit 0; fi
+          git commit -m "chore: record video in history [skip ci]"
+          for i in 1 2 3; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push && break
+            sleep 5
+          done

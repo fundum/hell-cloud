@@ -1,0 +1,175 @@
+# Back to the 1900s: automated archival history videos
+
+A zero-cost pipeline that writes, narrates, assembles and uploads 20th-century archival history videos. It uses Python, FFmpeg and GitHub Actions, and every service it calls is free.
+
+**Daily batch (`python main.py --daily`, the workflow default):**
+
+1. Three **Shorts** (1080x1920), one per theme, each telling its own story.
+2. One **long-form video** (1920x1080, about 9–10 minutes) that tells those same three stories in depth, one chapter each, with YouTube chapter timestamps in the description.
+
+That's 4 uploads a day. Each upload costs about 1,650 units of the YouTube API's default free quota of 10,000 units a day.
+
+**Moving footage comes first.** Each shot tries to get a real archival film clip (Internet Archive / Prelinger, NASA, Wikimedia Commons) before it falls back to a still photo with Ken Burns motion. One downloaded clip can feed up to three shots, each cut from a different point in the clip.
+
+| Step | Tool | Output |
+|---|---|---|
+| 1. Topic + original script | Google Gemini (`gemini-2.5-flash`, falls back to other Flash models) | `temp/script.json` |
+| 2. Voiceover + word-timed captions | `edge-tts` (Andrew Multilingual, falls back to Ryan GB), rate +5%, pitch -2Hz | `temp/voice.mp3`, `temp/captions.ass` |
+| 3. Archival media (licence-checked, film first) | Internet Archive, Wikimedia Commons, NASA Images, Library of Congress | `temp/media/`, `output/credits.txt` |
+| 4. Render | FFmpeg: Ken Burns, crossfades, grain + vignette, captions, loudnorm, ambient bed at -24 dB | `output/final.mp4`, `output/thumbnail.jpg` |
+| 5. Upload | YouTube Data API v3 (default `private`) | video ID, logged in `state/history.json` |
+
+## Channel concept
+
+Gemini can pick any story from 1900–1999 across three themes, and it may blend them:
+
+1. **Voices & Everyday Life**: street scenes, old habits, historical India and world cultures, oral histories, forgotten sounds.
+2. **Lost Nature, Missions & Extinct Species**: 16mm expeditions, extinct animals, Apollo/NASA missions, ocean and jungle exploration.
+3. **"Wait, That Was Real?"**: 1960s predictions, disappearing jobs, strange safety films, pre-internet tech.
+
+Every title opens with a year or decade hook, for example *"1958: What a Normal Day in Bombay Looked Like"*. `state/history.json` exists only to stop the same story from being made twice.
+
+**Guardrail (light touch):** no political or confidential/classified subjects. That rules out elections, politicians as the subject, policy debates, leaks, espionage and propaganda. The prompt says so, and a keyword check (`BLOCKED_TERMS` in `config.py`) runs on both the topic and every media title.
+
+**Licensing:** the pipeline only downloads items marked Public Domain, CC0 or CC BY. CC BY-SA is opt-in with `ALLOW_CC_BY_SA=true`. Anything without a clear licence is skipped. Each item's source URL, title and licence is written to `output/credits.txt` and appended to the YouTube description.
+
+## Project layout
+
+```
+config.py                     themes, guardrail, endpoints, voice, FFmpeg styling
+main.py                       end-to-end runner (--format, --dry-run, --mock, --check)
+scripts/generate_script.py    Gemini topic + narration JSON (checks history for duplicates)
+scripts/generate_voice.py     edge-tts narration, silence trim, loudnorm, .ass captions
+scripts/fetch_archive.py      search + licence check + download (4 archives)
+scripts/render_video.py       FFmpeg assembly + Pillow thumbnail
+scripts/youtube_uploader.py   upload + one-time OAuth (--auth)
+assets/ambient/               optional ambient beds (a projector room tone is included)
+assets/fonts/                 optional: drop .ttf files here for captions
+state/history.json            past topics (committed back by the workflow)
+.github/workflows/daily_archive_video.yml
+```
+
+## Windows setup (PowerShell)
+
+```powershell
+# 1. Tools (skip any you already have)
+winget install Python.Python.3.12
+winget install Gyan.FFmpeg
+winget install Git.Git
+# open a NEW PowerShell window so PATH updates apply
+
+# 2. Get the code
+git clone https://github.com/fundum/hell-cloud.git
+cd hell-cloud
+
+# 3. Virtual environment + packages
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+# if activation is blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+pip install -r requirements.txt
+
+# 4. Check FFmpeg + packages
+python main.py --check
+
+# 5. Offline test (built-in sample script, real voice + real archives, no upload)
+python main.py --mock --dry-run --format short
+
+# 6. Real run with Gemini (free key: https://aistudio.google.com/apikey)
+$env:GEMINI_API_KEY = "your-key"
+python main.py --format short --theme wait_that_was_real --dry-run
+python main.py --format long --dry-run
+python main.py --daily --dry-run        # the full daily batch: 3 Shorts + 1 long
+```
+
+Results are written to `output\final.mp4`, `output\thumbnail.jpg`, `output\credits.txt` and `output\metadata.json`. In a daily batch, each video's files are also copied to `output\runs\<date>_<label>\`.
+
+Theme IDs: `voices_everyday_life`, `lost_nature_missions`, `wait_that_was_real`.
+
+### Running single steps
+
+```powershell
+python scripts\generate_script.py --format short
+python scripts\generate_voice.py
+python scripts\fetch_archive.py
+python scripts\render_video.py
+python scripts\render_video.py --thumbnail-only
+python scripts\youtube_uploader.py --privacy private
+```
+
+## YouTube authorisation (one time)
+
+1. Go to <https://console.cloud.google.com/>, create a project and enable **YouTube Data API v3**.
+2. Under **APIs & Services → OAuth consent screen**, choose External, add yourself as a **Test user** (the Gmail that owns the channel), then set the publishing status to **In production** so the refresh token doesn't expire after 7 days.
+3. Under **Credentials → Create credentials → OAuth client ID → Desktop app**, download the JSON as `client_secret.json` into the project folder. It is gitignored.
+4. Run this and choose the channel's Google account (or Brand Account) in the browser:
+
+   ```powershell
+   python scripts\youtube_uploader.py --auth client_secret.json --login-hint yourchannel@gmail.com
+   ```
+
+   The script prints the channel name so you can confirm it's the right one, saves `token.json` (gitignored), and prints the token JSON.
+5. To check later which channel the token uploads to, run `python scripts\youtube_uploader.py --whoami`.
+
+Custom thumbnails need a verified channel (<https://www.youtube.com/verify>). If the channel isn't verified, the upload still works and only the thumbnail step logs a warning.
+
+## GitHub Actions
+
+Add these under **Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret | Value |
+|---|---|
+| `GEMINI_API_KEY` | your Gemini API key |
+| `YOUTUBE_TOKEN_JSON` | the whole JSON printed by `--auth` (contents of `token.json`) |
+
+To set them from PowerShell with the GitHub CLI:
+
+```powershell
+gh secret set GEMINI_API_KEY --repo fundum/hell-cloud
+Get-Content token.json -Raw | gh secret set YOUTUBE_TOKEN_JSON --repo fundum/hell-cloud
+```
+
+To run it by hand, go to **Actions → Daily archive video → Run workflow**. Mode `daily` makes 3 Shorts + 1 long video; mode `single` makes one video in the format you choose. You also pick the privacy status and whether it's a dry run. If one Short fails, the others still go out. A full daily batch takes about 30–60 minutes on GitHub's free runners. After each successful run the workflow uploads `output/` as an artifact and commits `state/history.json` back to the repo.
+
+### Daily trigger with cron-job.org
+
+1. Create a fine-grained GitHub token limited to this repo, with the permission **Actions: Read and write**.
+2. On cron-job.org, create a job with these settings:
+   - URL: `https://api.github.com/repos/fundum/hell-cloud/actions/workflows/daily_archive_video.yml/dispatches`
+   - Method: `POST`
+   - Headers: `Accept: application/vnd.github+json`, `Authorization: Bearer <token>`, `X-GitHub-Api-Version: 2022-11-28`, `Content-Type: application/json`
+   - Body: `{"ref":"main","inputs":{"mode":"daily","privacy":"private","dry_run":"false"}}`
+   - Schedule: once a day. The run makes all 4 videos.
+3. GitHub replies `204 No Content` when the run has started.
+
+Uploads stay `private` until you change `privacy` to `public` (or `unlisted`) in the body.
+
+## Tuning
+
+Everything is in `config.py`. These environment variables override the most common settings:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GEMINI_MODEL` | `gemini-2.5-flash` | primary model (fallbacks are in config) |
+| `TTS_VOICE` | `en-US-AndrewMultilingualNeural` | narrator (`en-GB-RyanNeural` is the fallback) |
+| `YOUTUBE_PRIVACY` | `private` | default privacy status |
+| `ALLOW_CC_BY_SA` | `false` | also accept CC BY-SA media |
+| `MAX_VIDEOS_SHORT` / `MAX_VIDEOS_LONG` | `12` / `40` | most film clips downloaded per video |
+| `ARCHIVE_OPEN_VIDEO_SEARCH` | `false` | also take videos from uncurated Internet Archive uploads (riskier) |
+| `FETCH_BUDGET_SECONDS` | `1200` | time limit for media search; after it, stills already found are reused |
+| `USER_AGENT` | generic | add your own contact info if Wikimedia asks |
+| `FINAL_PRESET` | `veryfast` | x264 preset for the final encode |
+
+## How failures are handled
+
+- **Gemini:** retries 429/5xx with backoff, then moves through the fallback models. A script that is a duplicate, the wrong length or blocked by the guardrail is regenerated.
+- **Archives:** a host that answers 429, or returns a bot challenge, is skipped for the rest of the run. Every provider is optional: the run falls back to Wikimedia/NASA stills with Ken Burns motion, reuses stills with a different camera move, and as a last resort uses a generated title card.
+- **Library of Congress:** loc.gov sits behind Cloudflare bot protection and may refuse automated requests from some networks. When it does, the pipeline logs it once and carries on with the other three archives.
+- **Internet Archive:** searches curated public-domain collections first (Prelinger, Ephemera, FedFlix/National Archives, NASA, Universal Newsreels, home movies). YouTube re-uploads and post-1999 uploads are always rejected, and every item's licence is checked again on the item page before download.
+- **Moving clips:** only a 16-second slice is pulled from each remote film (FFmpeg range requests), so whole films are never downloaded.
+- **Narration** is always an original script, never a dump of raw clips. That matters for YouTube's reused-content policy.
+
+## Notes
+
+- The narration voice is synthetic, and the description says so. If you'd rather tick YouTube's altered/synthetic content box automatically, set `YOUTUBE_SYNTHETIC_MEDIA=true`.
+- NASA material is generally not copyrighted, but the pipeline never implies NASA endorsement, and it skips items whose metadata mentions a copyright.
+- Gemini can make factual mistakes. Uploads default to `private` so you can review each video before publishing.

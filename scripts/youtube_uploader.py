@@ -1,0 +1,186 @@
+"""Upload output/final.mp4 (+ thumbnail) to YouTube with the Data API v3.
+
+One-time authorisation (on your own PC, opens a browser where you choose the
+Google account / YouTube channel):
+
+    python scripts/youtube_uploader.py --auth client_secret.json --login-hint you@gmail.com
+
+That prints the token JSON and saves token.json. Put its contents in the
+YOUTUBE_TOKEN_JSON GitHub secret. Uploads then run headless with the refresh token.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import config  # noqa: E402
+from scripts.utils import get_logger, read_json  # noqa: E402
+
+log = get_logger("youtube")
+TOKEN_FILE = config.ROOT / "token.json"
+
+
+# ---------------------------------------------------------------------------
+# Auth
+# ---------------------------------------------------------------------------
+def authorize(client_secret: Path, login_hint: str | None = None) -> dict:
+    from google_auth_oauthlib.flow import InstalledAppFlow
+
+    flow = InstalledAppFlow.from_client_secrets_file(str(client_secret), config.YOUTUBE_SCOPES)
+    kwargs = {"access_type": "offline", "prompt": "consent select_account"}
+    if login_hint:
+        kwargs["login_hint"] = login_hint
+    creds = flow.run_local_server(port=0, open_browser=True, **kwargs)
+    token = json.loads(creds.to_json())
+    TOKEN_FILE.write_text(json.dumps(token, indent=2), encoding="utf-8")
+    channel = channel_info(creds)
+    print("\nAuthorised channel:", channel or "(could not read channel)")
+    print(f"Saved {TOKEN_FILE.name}. Copy EVERYTHING below into the GitHub secret YOUTUBE_TOKEN_JSON:\n")
+    print(json.dumps(token))
+    return token
+
+
+def load_credentials():
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+
+    raw = os.getenv("YOUTUBE_TOKEN_JSON", "").strip()
+    if not raw and TOKEN_FILE.exists():
+        raw = TOKEN_FILE.read_text(encoding="utf-8")
+    if not raw:
+        raise RuntimeError("YOUTUBE_TOKEN_JSON is not set and token.json is missing. "
+                           "Run: python scripts/youtube_uploader.py --auth client_secret.json")
+    info = json.loads(raw)
+    creds = Credentials.from_authorized_user_info(info, scopes=info.get("scopes") or config.YOUTUBE_SCOPES)
+    if not creds.valid:
+        creds.refresh(Request())
+    return creds
+
+
+def channel_info(creds) -> str:
+    try:
+        from googleapiclient.discovery import build
+
+        yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
+        items = yt.channels().list(part="snippet", mine=True).execute().get("items", [])
+        if items:
+            return f"{items[0]['snippet']['title']} (id {items[0]['id']})"
+    except Exception as exc:
+        log.warning("Could not read channel info: %s", exc)
+    return ""
+
+
+# ---------------------------------------------------------------------------
+# Metadata hygiene (YouTube rejects < > and over-long fields)
+# ---------------------------------------------------------------------------
+def clean_text(text: str, limit: int) -> str:
+    text = re.sub(r"[<>]", "", text or "").strip()
+    return text[:limit]
+
+
+def clean_tags(tags: list[str], limit: int = 480) -> list[str]:
+    out, total = [], 0
+    for t in tags:
+        t = re.sub(r"[<>,\"]", "", str(t)).strip()[:60]
+        if not t or t.lower() in (x.lower() for x in out):
+            continue
+        cost = len(t) + (2 if " " in t else 0) + 1
+        if total + cost > limit:
+            break
+        out.append(t)
+        total += cost
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Upload
+# ---------------------------------------------------------------------------
+def upload(video: Path, title: str, description: str, tags: list[str],
+           thumbnail: Path | None = None, privacy: str | None = None) -> str:
+    from googleapiclient.discovery import build
+    from googleapiclient.errors import HttpError
+    from googleapiclient.http import MediaFileUpload
+
+    privacy = privacy or config.YOUTUBE_PRIVACY
+    if privacy not in ("private", "unlisted", "public"):
+        raise ValueError(f"invalid privacy status {privacy!r}")
+    creds = load_credentials()
+    yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
+    body = {
+        "snippet": {
+            "title": clean_text(title, 100),
+            "description": clean_text(description, 4900),
+            "tags": clean_tags(tags),
+            "categoryId": config.YOUTUBE_CATEGORY_ID,
+            "defaultLanguage": config.YOUTUBE_LANGUAGE,
+            "defaultAudioLanguage": config.YOUTUBE_LANGUAGE,
+        },
+        "status": {
+            "privacyStatus": privacy,
+            "selfDeclaredMadeForKids": False,
+            "containsSyntheticMedia": config.YOUTUBE_SYNTHETIC_MEDIA,
+        },
+    }
+    media = MediaFileUpload(str(video), mimetype="video/mp4", chunksize=8 * 1024 * 1024, resumable=True)
+    request = yt.videos().insert(part="snippet,status", body=body, media_body=media)
+    response, retries = None, 0
+    log.info("Uploading %s as %s ...", video.name, privacy)
+    while response is None:
+        try:
+            status, response = request.next_chunk()
+            if status:
+                log.info("  %d%%", int(status.progress() * 100))
+        except HttpError as exc:
+            if exc.resp.status in (500, 502, 503, 504) and retries < 6:
+                retries += 1
+                time.sleep(2 ** retries)
+                continue
+            raise
+        except (ConnectionError, TimeoutError, OSError) as exc:
+            if retries < 6:
+                retries += 1
+                log.warning("Upload hiccup (%s), retrying", exc)
+                time.sleep(2 ** retries)
+                continue
+            raise
+    video_id = response["id"]
+    log.info("Uploaded: https://youtu.be/%s", video_id)
+    if thumbnail and thumbnail.exists():
+        try:
+            yt.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(thumbnail),
+                                mimetype="image/jpeg")).execute()
+            log.info("Thumbnail set.")
+        except HttpError as exc:  # unverified channels cannot set custom thumbnails
+            log.warning("Thumbnail not set (verify the channel at youtube.com/verify): %s", exc)
+    return video_id
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--auth", metavar="CLIENT_SECRET_JSON", help="run the one-time OAuth flow")
+    ap.add_argument("--login-hint", help="Gmail address to preselect in the Google sign-in page")
+    ap.add_argument("--whoami", action="store_true", help="show which channel the token uploads to")
+    ap.add_argument("--privacy", choices=["private", "unlisted", "public"], default=None)
+    args = ap.parse_args()
+    if args.auth:
+        authorize(Path(args.auth), args.login_hint)
+        return
+    if args.whoami:
+        print(channel_info(load_credentials()) or "unknown")
+        return
+    meta = read_json(config.METADATA_FILE)
+    if not meta:
+        raise SystemExit("output/metadata.json missing - run main.py first.")
+    upload(config.FINAL_VIDEO, meta["title"], meta["description"], meta["tags"],
+           config.THUMBNAIL_FILE, args.privacy)
+
+
+if __name__ == "__main__":
+    main()

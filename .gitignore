@@ -1,0 +1,12 @@
+# generated
+temp/
+output/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# secrets - never commit
+token.json
+client_secret*.json
+.env

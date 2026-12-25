@@ -1,0 +1,289 @@
+"""Central configuration for the "Back to the 1900s" archival video pipeline.
+
+Everything tunable lives here: channel themes, guardrails, API endpoints,
+voice settings and FFmpeg styling. Environment variables override the most
+commonly changed values so GitHub Actions can tweak behaviour without edits.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# Paths
+# ---------------------------------------------------------------------------
+ROOT = Path(__file__).resolve().parent
+TEMP_DIR = ROOT / "temp"
+MEDIA_DIR = TEMP_DIR / "media"
+CLIPS_DIR = TEMP_DIR / "clips"
+OUTPUT_DIR = ROOT / "output"
+STATE_DIR = ROOT / "state"
+ASSETS_DIR = ROOT / "assets"
+AMBIENT_DIR = ASSETS_DIR / "ambient"
+
+HISTORY_FILE = STATE_DIR / "history.json"
+SCRIPT_FILE = TEMP_DIR / "script.json"
+VOICE_FILE = TEMP_DIR / "voice.mp3"
+CAPTIONS_FILE = TEMP_DIR / "captions.ass"
+TIMING_FILE = TEMP_DIR / "voice_timing.json"
+MANIFEST_FILE = MEDIA_DIR / "manifest.json"
+CREDITS_FILE = OUTPUT_DIR / "credits.txt"
+FINAL_VIDEO = OUTPUT_DIR / "final.mp4"
+THUMBNAIL_FILE = OUTPUT_DIR / "thumbnail.jpg"
+METADATA_FILE = OUTPUT_DIR / "metadata.json"
+
+# ---------------------------------------------------------------------------
+# Channel concept
+# ---------------------------------------------------------------------------
+CHANNEL_NAME = "Back to the 1900s"
+
+THEMES = {
+    "voices_everyday_life": {
+        "label": "Voices & Everyday Life",
+        "brief": (
+            "1900s-1990s street scenes, old daily habits, historical India and world "
+            "cultures, oral histories, extinct or endangered languages, forgotten "
+            "sounds, markets, trams, festivals, schools, kitchens, fashion, trades."
+        ),
+    },
+    "lost_nature_missions": {
+        "label": "Lost Nature, Missions & Extinct Species",
+        "brief": (
+            "16mm expeditions, vanished wildlife and extinct species (thylacine, "
+            "passenger pigeon...), Apollo/NASA missions, early ocean and jungle "
+            "exploration, polar journeys, Smithsonian field records."
+        ),
+    },
+    "wait_that_was_real": {
+        "label": "Wait - That Was Real?",
+        "brief": (
+            "1960s predictions about the future, disappearing jobs (switchboard "
+            "operators, knocker-uppers, ice cutters), bizarre vintage educational "
+            "and safety films, pre-internet technology, weird everyday inventions."
+        ),
+    },
+}
+
+TITLE_EXAMPLES = [
+    "1958: What a Normal Day in Bombay Looked Like",
+    "1964: The Prediction About 2000 That Almost Came True",
+    "1936: The Last Thylacine Was Filmed - Here's What It Showed",
+    "1920s: The Job That Woke Up Entire Cities",
+]
+
+# Light-touch guardrail: keeps topics away from politics and secret material.
+# Matched case-insensitively on whole words against the topic's title, hook,
+# description and tags, and against archival media titles.
+BLOCKED_TERMS = [
+    "election", "elections", "electoral", "ballot", "campaign rally", "president",
+    "presidential", "prime minister", "parliament", "congressman", "senator",
+    "political party", "partisan", "propaganda", "policy debate", "referendum",
+    "classified", "declassified", "top secret", "leaked", "leak", "espionage",
+    "spy", "spies", "cia", "kgb", "mi6", "coup", "dictator", "regime", "nazi",
+    "fascist", "communist party", "hitler", "stalin", "mussolini", "majestic 12",
+    "ufo", "conspiracy",
+]
+
+# Internet Archive: curated public-domain film collections are searched first
+# (Prelinger educational/industrial films, Universal Newsreels, US government films ...).
+ARCHIVE_TRUSTED_COLLECTIONS = ["prelinger", "ephemera", "fedflix", "nasa", "universal_newsreels",
+                               "home_movies", "usgovernmentdocuments", "prelinger_library",
+                               "classic_tv_commercials", "educationalfilms"]
+
+# Open (non-curated) Internet Archive search for VIDEO is off by default: user uploads
+# are sometimes mislabeled as CC (e.g. TV shows) and could trigger Content ID claims.
+ARCHIVE_OPEN_VIDEO_SEARCH = os.getenv("ARCHIVE_OPEN_VIDEO_SEARCH", "false").lower() == "true"
+
+# Internet Archive photo results: skip scanned paperwork, keep real pictures.
+ARCHIVE_IMAGE_EXCLUDE = ["files", "file", "document", "documents", "report", "memo",
+                         "letter", "newsletter", "magazine", "catalog", "manual", "book"]
+
+# ---------------------------------------------------------------------------
+# Gemini (script + metadata)
+# ---------------------------------------------------------------------------
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_FALLBACK_MODELS = [
+    "gemini-flash-latest",
+    "gemini-2.5-flash-lite",
+    "gemini-flash-lite-latest",
+]
+GEMINI_TEMPERATURE = 1.0
+GEMINI_MAX_RETRIES = 3          # per model, for 429/5xx
+HISTORY_PROMPT_LIMIT = 80       # most recent titles shown to Gemini
+
+# ---------------------------------------------------------------------------
+# Output formats
+# ---------------------------------------------------------------------------
+FORMATS = {
+    "short": {
+        "width": 1080,
+        "height": 1920,
+        "words": (115, 140),          # ~45-55 s of narration
+        "segments": (5, 7),
+        "shot_max": 4.5,              # seconds per visual before cutting
+        "fg_overscan": 1.30,          # fit-in-frame scale for mismatched aspect
+        "caption_font_size": 78,
+        "caption_outline": 5,
+        "caption_margin_v": 600,      # keep above Shorts UI
+        "caption_margin_lr": (90, 150),
+        "caption_max_words": 4,
+        "caption_max_chars": 22,
+        "caption_highlight": True,
+        "year_font_size": 120,
+        "year_margin_v": 300,
+    },
+    "long": {
+        "width": 1920,
+        "height": 1080,
+        "words": (1300, 1550),        # ~9-10 min: three chapters, mid-roll eligible (8+ min)
+        "segments": (15, 20),
+        "shot_max": 7.0,
+        "fg_overscan": 1.0,
+        "caption_font_size": 54,
+        "caption_outline": 3,
+        "caption_margin_v": 70,
+        "caption_margin_lr": (200, 200),
+        "caption_max_words": 8,
+        "caption_max_chars": 46,
+        "caption_highlight": False,
+        "year_font_size": 96,
+        "year_margin_v": 70,
+    },
+}
+DEFAULT_FORMAT = os.getenv("VIDEO_FORMAT", "short")
+
+# ---------------------------------------------------------------------------
+# Archival media sources (all free, documented JSON APIs)
+# ---------------------------------------------------------------------------
+NASA_SEARCH_URL = "https://images-api.nasa.gov/search"
+NASA_ASSET_URL = "https://images-api.nasa.gov/asset/{nasa_id}"
+NASA_DETAILS_URL = "https://images.nasa.gov/details/{nasa_id}"
+NASA_YEAR_END = 1999
+
+WIKIMEDIA_API_URL = "https://commons.wikimedia.org/w/api.php"
+
+ARCHIVE_SEARCH_URL = "https://archive.org/advancedsearch.php"
+ARCHIVE_METADATA_URL = "https://archive.org/metadata/{identifier}"
+ARCHIVE_DOWNLOAD_URL = "https://archive.org/download/{identifier}/{filename}"
+ARCHIVE_DETAILS_URL = "https://archive.org/details/{identifier}"
+
+LOC_SEARCH_URL = "https://www.loc.gov/photos/"
+LOC_DATES = "1900/1999"
+
+# Provider order when nothing in the query suggests otherwise (stills).
+PROVIDER_ORDER = ["wikimedia", "archive", "loc", "nasa"]
+# Moving footage: Internet Archive (Prelinger, newsreels) first.
+VIDEO_PROVIDER_ORDER = ["archive", "wikimedia", "nasa"]
+SPACE_KEYWORDS = [
+    "apollo", "nasa", "rocket", "moon", "lunar", "astronaut", "space", "orbit",
+    "gemini mission", "mercury mission", "saturn v", "shuttle", "satellite",
+    "skylab", "launch", "mars", "planet",
+]
+
+# Licenses: public domain / CC0 / CC BY always; CC BY-SA only if enabled.
+ALLOW_CC_BY = True
+ALLOW_CC_BY_SA = os.getenv("ALLOW_CC_BY_SA", "false").lower() == "true"
+
+# Download limits
+MIN_IMAGE_SIDE = 480               # px, shorter side
+MAX_IMAGE_BYTES = 40 * 1024 * 1024
+WIKIMEDIA_THUMB_WIDTH = 2560
+VIDEO_CLIP_SECONDS = 16            # length trimmed from remote archival films
+# Moving footage first: every shot tries a film clip before falling back to a still.
+# One downloaded clip feeds several shots (cut from different points in the clip).
+SHOTS_PER_CLIP = 3
+MAX_VIDEOS = {"short": int(os.getenv("MAX_VIDEOS_SHORT", "12")),
+              "long": int(os.getenv("MAX_VIDEOS_LONG", "40"))}
+REMOTE_TRIM_TIMEOUT = 150          # seconds for ffmpeg to grab a remote clip
+SEARCH_RESULTS_PER_QUERY = 12
+MAX_ASSET_REUSE = 2                # times one still may appear (new motion)
+
+# Contact-free, generic client identity. Override USER_AGENT to add your own
+# contact URL/email if Wikimedia ever asks (recommended by their API policy).
+USER_AGENT = os.getenv(
+    "USER_AGENT",
+    "ArchivalDocPipeline/1.0 (open-source educational video tool; python-requests)",
+)
+# Minimum seconds between requests to the same host (avoids 429 bans;
+# loc.gov blocks clients that exceed ~20 requests / 10 s).
+HOST_MIN_INTERVAL = {
+    "www.loc.gov": 1.2,
+    "loc.gov": 1.2,
+    "tile.loc.gov": 0.5,
+    "commons.wikimedia.org": 0.3,
+    "upload.wikimedia.org": 0.2,
+    "archive.org": 0.5,
+    "images-api.nasa.gov": 0.3,
+}
+HTTP_TIMEOUT = 45
+DOWNLOAD_MAX_SECONDS = 90         # wall-clock cap per file download
+FETCH_BUDGET_SECONDS = int(os.getenv("FETCH_BUDGET_SECONDS", "1200"))  # then reuse what we have
+
+# ---------------------------------------------------------------------------
+# Voice (edge-tts)
+# ---------------------------------------------------------------------------
+VOICE = os.getenv("TTS_VOICE", "en-US-AndrewMultilingualNeural")
+VOICE_FALLBACK = "en-GB-RyanNeural"
+VOICE_RATE = "+5%"
+VOICE_PITCH = "-2Hz"
+VOICE_VOLUME = "+0%"
+SEGMENT_GAP = 0.35                 # pause between narration segments (s)
+LOUDNORM = "loudnorm=I=-16:TP=-1.5:LRA=11"
+SILENCE_TRIM = (
+    "areverse,silenceremove=start_periods=1:start_threshold=-50dB:"
+    "start_silence=0.12,areverse"
+)
+
+# ---------------------------------------------------------------------------
+# FFmpeg styling
+# ---------------------------------------------------------------------------
+FPS = 30
+CROSSFADE = 0.6                    # seconds
+KEN_BURNS_ZOOM = 0.10              # +10% over a shot: subtle
+STILL_SUPERSAMPLE = 2              # render stills at 2x to avoid zoompan jitter
+OUTRO_PAD = 1.0                    # seconds of picture after narration ends
+VINTAGE_FILTER = "eq=saturation=0.82:contrast=1.05:gamma=0.98,vignette=PI/5,noise=alls=4:allf=t"
+AMBIENT_VOLUME_DB = -24
+CLIP_PRESET = "veryfast"
+CLIP_CRF = 16
+FINAL_PRESET = os.getenv("FINAL_PRESET", "veryfast")
+FINAL_CRF = 22
+FINAL_MAXRATE = {"short": "10M", "long": "12M"}  # grain is costly; keep uploads sane
+AUDIO_BITRATE = "192k"
+XFADE_GROUP = 12                   # shots joined per pass (memory friendly)
+
+CAPTION_FONT = "Arial"             # Liberation Sans is used on Linux runners
+CAPTION_PRIMARY = "&H00FFFFFF"     # ASS colours: &HAABBGGRR
+CAPTION_HIGHLIGHT = "&H003CC8FF"   # amber
+CAPTION_OUTLINE = "&H00000000"
+CAPTION_SHADOW = "&H96000000"
+YEAR_BADGE_BG = "&H003CC8FF"
+YEAR_BADGE_TEXT = "&H00101010"
+YEAR_BADGE_SECONDS = 3.5
+
+# Thumbnail
+THUMB_LONG_SIZE = (1280, 720)
+THUMB_SHORT_SIZE = (1080, 1920)
+THUMB_MAX_BYTES = 2 * 1024 * 1024  # YouTube limit
+THUMB_BADGE_RGB = (255, 200, 60)
+
+FONT_CANDIDATES_BOLD = [
+    "C:/Windows/Fonts/impact.ttf",
+    "C:/Windows/Fonts/arialbd.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+]
+
+# ---------------------------------------------------------------------------
+# YouTube
+# ---------------------------------------------------------------------------
+YOUTUBE_PRIVACY = os.getenv("YOUTUBE_PRIVACY", "private")
+YOUTUBE_CATEGORY_ID = "27"         # Education
+YOUTUBE_SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.readonly",
+]
+YOUTUBE_LANGUAGE = "en"
+YOUTUBE_SYNTHETIC_MEDIA = os.getenv("YOUTUBE_SYNTHETIC_MEDIA", "false").lower() == "true"
