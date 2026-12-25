@@ -157,8 +157,19 @@ Do NOT repeat any of these past stories (pick a clearly different story):
 {avoid_note}
 
 WRITING RULES
-- Title: start with a year or decade curiosity hook, e.g. {json.dumps(config.TITLE_EXAMPLES[:2])}.
-  Max 90 characters. No clickbait lies, no ALL CAPS words except the year.
+- TITLE (most important for clicks). First write 5 different "title_options", then set
+  "title" to the single strongest one. Every title must:
+  * start with the year or decade + colon, e.g. "1958: ..." or "1920s: ...";
+  * be 40-65 characters in total (longer gets cut off in search and the Shorts feed);
+  * open a curiosity gap: a surprising, specific, concrete detail that makes people need
+    the answer, without giving the answer away;
+  * use vivid everyday words, a striking contrast (old vs. modern) or a number when it fits;
+  * be 100% honest - the video must deliver exactly what the title promises;
+  * avoid ALL CAPS words, emojis, hashtags, "you won't believe", "shocking" and question
+    marks at the end.
+  Strong patterns: {json.dumps(config.TITLE_EXAMPLES[0])}, {json.dumps(config.TITLE_EXAMPLES[1])},
+  "1936: The Last Thylacine Was Filmed - Watch What It Did", "1950s: The Kitchen That
+  Cooked Dinner Before You Got Home".
 - Narration: ORIGINAL storytelling in second person / present-tense moments where it helps,
   {w_lo}-{w_hi} words total, split into {s_lo}-{s_hi} segments of roughly equal length.
   Segment 1 is the hook: open with the most surprising concrete detail in the first sentence.
@@ -173,12 +184,14 @@ WRITING RULES
 - "description": 2 short paragraphs (max 900 characters) summarising the story for YouTube.
   No links, no hashtags, no angle brackets.
 - "tags": 12-20 lowercase-friendly tags, no "#".
-- "thumbnail_text": 2-5 punchy words for the thumbnail (no year; the year gets its own badge).
+- "thumbnail_text": 2-4 punchy words for the thumbnail that ADD to the title instead of
+  repeating it (no year; the year gets its own badge), e.g. title "1931: The Woman Who Woke
+  London with Dried Peas" -> thumbnail "HUMAN ALARM CLOCK".
 - "year": the year or decade shown in the title, e.g. "1958" or "1920s".
 - "topic_key": short kebab-case slug identifying this exact story.
 
 Return ONLY a JSON object with exactly these keys:
-{{"title": str, "year": str, "theme": one of {list(config.THEMES)}, "topic_key": str,
+{{"title_options": [str, str, str, str, str], "title": str, "year": str, "theme": one of {list(config.THEMES)}, "topic_key": str,
  "hook": str, "thumbnail_text": str,
  "narration_segments": [{{"text": str, "visual": str, "chapter": str (optional)}}, ...],
  "search_queries": [str, ...], "description": str, "tags": [str, ...]}}"""
@@ -285,6 +298,20 @@ def _parse_json(text: str) -> dict:
         return json.loads(m.group(0))
 
 
+def pick_title(script: dict) -> str:
+    """Keep Gemini's chosen title if it fits; otherwise the best-fitting option."""
+    clean = lambda t: re.sub(r"\s+", " ", re.sub(r"[<>#]", "", str(t))).strip().rstrip("?")
+    chosen = clean(script.get("title", ""))
+    options = [clean(t) for t in (script.get("title_options") or []) if str(t).strip()]
+    good = lambda t: 30 <= len(t) <= 70 and re.match(r"^(1[89]\d\d|19\d0s)", t)
+    if chosen and good(chosen):
+        return chosen[:100]
+    for t in options:
+        if good(t):
+            return t[:100]
+    return (chosen or (options[0] if options else ""))[:100]
+
+
 def validate(script: dict, fmt: str) -> dict:
     """Normalise fields and raise ValueError when the script is unusable."""
     required = ["title", "hook", "narration_segments", "description", "tags"]
@@ -308,7 +335,7 @@ def validate(script: dict, fmt: str) -> dict:
     lo, hi = config.FORMATS[fmt]["words"]
     if words < lo * 0.6 or words > hi * 1.6:
         raise ValueError(f"narration length {words} words is far outside {lo}-{hi}")
-    script["title"] = re.sub(r"[<>]", "", str(script["title"])).strip()[:100]
+    script["title"] = pick_title(script)
     script["description"] = re.sub(r"[<>]", "", str(script["description"])).strip()
     tags = script.get("tags") or []
     if isinstance(tags, str):

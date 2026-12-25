@@ -153,7 +153,17 @@ def chunk_words(words: list[dict], max_words: int, max_chars: int) -> list[list[
     return chunks
 
 
-def build_ass(words: list[dict], fmt: str, year: str, total: float) -> str:
+def _title_text(title: str, year: str) -> str:
+    """Title with the leading year/decade in amber, e.g. '{amber}1931:{white} The Woman...'."""
+    t = _ass_escape(title)
+    m = re.match(r"^((?:1[89]\d\d|19\d0s)(?:\s*[-–]\s*(?:1[89]\d\d|19\d0s))?:?)\s*(.*)$", t)
+    if m:
+        return (f"{{\\c{config.CAPTION_HIGHLIGHT}}}{m.group(1)}"
+                f"{{\\c{config.TITLE_TEXT}}} {m.group(2)}")
+    return t
+
+
+def build_ass(words: list[dict], fmt: str, year: str, total: float, title: str = "") -> str:
     spec = config.FORMATS[fmt]
     W, H = spec["width"], spec["height"]
     ml, mr = spec["caption_margin_lr"]
@@ -170,13 +180,18 @@ YCbCr Matrix: TV.709
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Caption,{config.CAPTION_FONT},{fs},{config.CAPTION_PRIMARY},{config.CAPTION_HIGHLIGHT},{config.CAPTION_OUTLINE},{config.CAPTION_SHADOW},-1,0,0,0,100,100,0.5,0,1,{ol},2,2,{ml},{mr},{spec['caption_margin_v']},1
+Style: Title,{config.CAPTION_FONT},{spec['title_font_size']},{config.TITLE_TEXT},{config.TITLE_TEXT},{config.TITLE_BOX},&H00000000,-1,0,0,0,100,100,0.5,0,3,{spec['title_box_pad']},0,8,{spec['title_margin_lr']},{spec['title_margin_lr']},{spec['title_margin_v']},1
 Style: Year,{config.CAPTION_FONT},{yfs},{config.YEAR_BADGE_TEXT},{config.YEAR_BADGE_TEXT},{config.YEAR_BADGE_BG},&H64000000,-1,0,0,0,100,100,4,0,3,{max(10, yfs // 7)},0,8,40,40,{spec['year_margin_v']},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines: list[str] = []
-    if year:
+    show_title = bool(title) and spec.get("title_on_screen")
+    if show_title:  # pinned at the top for the whole video
+        lines.append(f"Dialogue: 2,{_ass_time(0.0)},{_ass_time(total + config.OUTRO_PAD)},Title,,0,0,0,,"
+                     f"{{\\fad(300,0)}}{_title_text(title, year)}")
+    if year and not show_title:
         end = min(config.YEAR_BADGE_SECONDS, max(1.5, total))
         lines.append(f"Dialogue: 1,{_ass_time(0.15)},{_ass_time(end)},Year,,0,0,0,,"
                      f"{{\\fad(250,400)}}{_ass_escape(year)}")
@@ -191,12 +206,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             end = min(end, nxt_start)
         texts = [_ass_escape(w["text"]) for w in chunk]
         if spec["caption_highlight"]:
+            color = config.CAPTION_COLORS[ci % len(config.CAPTION_COLORS)]  # rotate per caption
+            pop = spec.get("caption_pop", 100)
             for k, w in enumerate(chunk):
                 ws = start if k == 0 else w["start"]
                 we = chunk[k + 1]["start"] if k + 1 < len(chunk) else end
                 if we - ws < 0.02:
                     continue
-                parts = [f"{{\\c{config.CAPTION_HIGHLIGHT}}}{t}{{\\c{config.CAPTION_PRIMARY}}}"
+                parts = [f"{{\\c{color}\\fscx{pop}\\fscy{pop}}}{t}"
+                         f"{{\\c{config.CAPTION_PRIMARY}\\fscx100\\fscy100}}"
                          if j == k else t for j, t in enumerate(texts)]
                 lines.append(f"Dialogue: 0,{_ass_time(ws)},{_ass_time(we)},Caption,,0,0,0,,{' '.join(parts)}")
         else:
@@ -246,7 +264,8 @@ def generate(script: dict | None = None, fmt: str | None = None) -> dict:
                 "-af", config.LOUDNORM, "-ar", "48000", "-ac", "1",
                 "-c:a", "libmp3lame", "-b:a", config.AUDIO_BITRATE, config.VOICE_FILE])
 
-    config.CAPTIONS_FILE.write_text(build_ass(all_words, fmt, script.get("year", ""), cursor),
+    config.CAPTIONS_FILE.write_text(build_ass(all_words, fmt, script.get("year", ""), cursor,
+                                              script.get("title", "")),
                                     encoding="utf-8")
     result = {"format": fmt, "total": round(cursor, 3), "segments": timing,
               "voice": config.VOICE, "words": all_words}

@@ -162,13 +162,52 @@ def upload(video: Path, title: str, description: str, tags: list[str],
     return video_id
 
 
+def make_public(video_ids: list[str] | None = None, since_hours: float = 24) -> list[str]:
+    """Switch videos to public: the given IDs, or this channel's private uploads
+    from the last `since_hours` hours. Needs the youtube.force-ssl scope."""
+    from datetime import datetime, timedelta, timezone
+
+    from googleapiclient.discovery import build
+
+    yt = build("youtube", "v3", credentials=load_credentials(), cache_discovery=False)
+    if not video_ids:
+        uploads = yt.channels().list(part="contentDetails", mine=True).execute()["items"][0][
+            "contentDetails"]["relatedPlaylists"]["uploads"]
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=since_hours)
+        items = yt.playlistItems().list(part="snippet,status", playlistId=uploads,
+                                        maxResults=25).execute().get("items", [])
+        video_ids = [
+            it["snippet"]["resourceId"]["videoId"] for it in items
+            if it["status"]["privacyStatus"] == "private"
+            and datetime.fromisoformat(it["snippet"]["publishedAt"].replace("Z", "+00:00")) >= cutoff
+        ]
+    done = []
+    for vid in video_ids:
+        cur = yt.videos().list(part="status", id=vid).execute().get("items", [])
+        if not cur:
+            log.warning("Video %s not found", vid)
+            continue
+        status = cur[0]["status"]
+        status["privacyStatus"] = "public"
+        status.pop("publishAt", None)
+        yt.videos().update(part="status", body={"id": vid, "status": status}).execute()
+        log.info("Now public: https://youtu.be/%s", vid)
+        done.append(vid)
+    return done
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--auth", metavar="CLIENT_SECRET_JSON", help="run the one-time OAuth flow")
     ap.add_argument("--login-hint", help="Gmail address to preselect in the Google sign-in page")
     ap.add_argument("--whoami", action="store_true", help="show which channel the token uploads to")
     ap.add_argument("--privacy", choices=["private", "unlisted", "public"], default=None)
+    ap.add_argument("--make-public", nargs="*", metavar="VIDEO_ID",
+                    help="make these videos public (no IDs: private uploads from the last 24 h)")
     args = ap.parse_args()
+    if args.make_public is not None:
+        make_public(args.make_public or None)
+        return
     if args.auth:
         authorize(Path(args.auth), args.login_hint)
         return

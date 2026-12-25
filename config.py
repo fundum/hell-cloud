@@ -142,6 +142,12 @@ FORMATS = {
         "caption_max_words": 4,
         "caption_max_chars": 22,
         "caption_highlight": True,
+        "caption_pop": 112,           # active word grows 12%
+        "title_on_screen": True,      # title pinned at the top of Shorts
+        "title_font_size": 64,
+        "title_box_pad": 16,
+        "title_margin_lr": 70,
+        "title_margin_v": 230,        # below the Shorts top bar
         "year_font_size": 120,
         "year_margin_v": 300,
     },
@@ -158,7 +164,13 @@ FORMATS = {
         "caption_margin_lr": (200, 200),
         "caption_max_words": 8,
         "caption_max_chars": 46,
-        "caption_highlight": False,
+        "caption_highlight": True,
+        "caption_pop": 106,
+        "title_on_screen": False,     # long videos: year badge for the opening seconds
+        "title_font_size": 52,
+        "title_box_pad": 12,
+        "title_margin_lr": 120,
+        "title_margin_v": 60,
         "year_font_size": 96,
         "year_margin_v": 70,
     },
@@ -268,6 +280,16 @@ XFADE_GROUP = 12                   # shots joined per pass (memory friendly)
 CAPTION_FONT = "Arial"             # Liberation Sans is used on Linux runners
 CAPTION_PRIMARY = "&H00FFFFFF"     # ASS colours: &HAABBGGRR
 CAPTION_HIGHLIGHT = "&H003CC8FF"   # amber
+# Colorful captions: the spoken word lights up; colour rotates per caption line.
+CAPTION_COLORS = [
+    "&H003CC8FF",  # amber   #FFC83C
+    "&H00FFE14D",  # cyan    #4DE1FF
+    "&H00A85CFF",  # pink    #FF5CA8
+    "&H005CFF7C",  # lime    #7CFF5C
+    "&H003D8AFF",  # orange  #FF8A3D
+]
+TITLE_TEXT = "&H00FFFFFF"
+TITLE_BOX = "&H50000000"           # ~70% opaque black box behind the title
 CAPTION_OUTLINE = "&H00000000"
 CAPTION_SHADOW = "&H96000000"
 YEAR_BADGE_BG = "&H003CC8FF"
@@ -296,6 +318,7 @@ YOUTUBE_CATEGORY_ID = "27"         # Education
 YOUTUBE_SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/youtube.force-ssl",  # edit privacy of existing videos
 ]
 YOUTUBE_LANGUAGE = "en"
 YOUTUBE_SYNTHETIC_MEDIA = os.getenv("YOUTUBE_SYNTHETIC_MEDIA", "false").lower() == "true"

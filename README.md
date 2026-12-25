@@ -27,7 +27,7 @@ Gemini can pick any story from 1900–1999 across three themes, and it may blend
 2. **Lost Nature, Missions & Extinct Species**: 16mm expeditions, extinct animals, Apollo/NASA missions, ocean and jungle exploration.
 3. **"Wait, That Was Real?"**: 1960s predictions, disappearing jobs, strange safety films, pre-internet tech.
 
-Every title opens with a year or decade hook, for example *"1958: What a Normal Day in Bombay Looked Like"*. `state/history.json` exists only to stop the same story from being made twice.
+Gemini writes 5 title options and keeps the strongest. Every title is 40–65 characters, opens a curiosity gap with a surprising specific detail, and promises only what the video delivers. Shorts show the title pinned at the top, with the year in amber, and colorful word-by-word captions. Every title opens with a year or decade hook, for example *"1958: What a Normal Day in Bombay Looked Like"*. `state/history.json` exists only to stop the same story from being made twice.
 
 **Guardrail (light touch):** no political or confidential/classified subjects. That rules out elections, politicians as the subject, policy debates, leaks, espionage and propaganda. The prompt says so, and a keyword check (`BLOCKED_TERMS` in `config.py`) runs on both the topic and every media title.
 
@@ -111,6 +111,7 @@ python scripts\youtube_uploader.py --privacy private
 
    The script prints the channel name so you can confirm it's the right one, saves `token.json` (gitignored), and prints the token JSON.
 5. To check later which channel the token uploads to, run `python scripts\youtube_uploader.py --whoami`.
+6. To make recent private uploads public, run `python scripts\youtube_uploader.py --make-public`. This changes the last 24 hours of private uploads, or you can pass specific video IDs. It needs a token created after the `youtube.force-ssl` permission was added, so if it's refused, run step 4 again.
 
 Custom thumbnails need a verified channel (<https://www.youtube.com/verify>). If the channel isn't verified, the upload still works and only the thumbnail step logs a warning.
 
