@@ -220,74 +220,171 @@ def _wrap(draw, text: str, font, max_w: int) -> list[str]:
     return lines
 
 
+def _thumb_candidates(manifest: dict, limit_assets: int = 6) -> list[Path]:
+    """Stills and sampled film frames from the opening segments."""
+    assets = manifest.get("assets", {})
+    order = list(dict.fromkeys(a for seg in manifest.get("segments", []) for a in seg["assets"]))
+    out: list[Path] = []
+    for n, aid in enumerate(order[:limit_assets]):
+        a = assets.get(aid, {})
+        src = config.ROOT / a.get("file", "")
+        if not src.exists():
+            continue
+        if a.get("kind") == "image":
+            out.append(src)
+            continue
+        dur = probe_duration(src) or 8
+        for k, frac in enumerate((0.2, 0.45, 0.7)):
+            frame = config.CLIPS_DIR / f"thumbcand_{n}_{k}.jpg"
+            try:
+                run_ffmpeg(["-ss", f"{dur * frac:.2f}", "-i", src, "-frames:v", "1", "-q:v", "2", frame])
+                out.append(frame)
+            except RuntimeError:
+                pass
+    return out
+
+
+def _thumb_score(path: Path) -> float:
+    """Prefer sharp, contrasty, colourful, well-exposed frames."""
+    from PIL import Image, ImageFilter, ImageStat
+
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        im.thumbnail((320, 320))
+        gray = im.convert("L")
+        sharp = ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).mean[0]
+        stat = ImageStat.Stat(gray)
+        contrast, bright = stat.stddev[0], stat.mean[0]
+        r, g, b = (ImageStat.Stat(c).mean[0] for c in im.split())
+        colour = abs(r - g) + abs(g - b)
+    exposure = 1.0 - min(1.0, abs(bright - 115) / 115)   # punish black/blown-out frames
+    return (sharp * 1.5 + contrast + colour * 0.6) * (0.4 + exposure)
+
+
+def _rich_text(draw, xy, words: list[tuple[str, tuple]], font, stroke: int, shadow: int) -> None:
+    """Draw a line of (word, colour) pairs with outline + drop shadow."""
+    x, y = xy
+    space = draw.textlength(" ", font=font)
+    for word, colour in words:
+        draw.text((x + shadow, y + shadow), word, font=font, fill=(0, 0, 0), stroke_width=stroke,
+                  stroke_fill=(0, 0, 0))
+        draw.text((x, y), word, font=font, fill=colour, stroke_width=stroke, stroke_fill=(0, 0, 0))
+        x += draw.textlength(word, font=font) + space
+
+
+def _layout_words(draw, text: str, font, max_w: int) -> list[list[tuple[str, bool]]]:
+    """Wrap '*starred*' text into lines of (word, emphasised) pairs."""
+    tokens = [(w.strip("*"), w.startswith("*") or w.endswith("*")) for w in text.split()]
+    if tokens and not any(e for _, e in tokens):  # emphasise the last word by default
+        tokens[-1] = (tokens[-1][0], True)
+    lines, cur = [], []
+    for tok in tokens:
+        trial = " ".join(t for t, _ in cur + [tok])
+        if cur and draw.textlength(trial, font=font) > max_w:
+            lines.append(cur)
+            cur = [tok]
+        else:
+            cur.append(tok)
+    if cur:
+        lines.append(cur)
+    return lines
+
+
 def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
     from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
     size = config.THUMB_SHORT_SIZE if fmt == "short" else config.THUMB_LONG_SIZE
     W, H = size
-    assets = manifest.get("assets", {})
-    order = [a for seg in manifest.get("segments", []) for a in seg["assets"]]
-    src = None
-    for a in order:  # first still from the opening segments
-        if assets.get(a, {}).get("kind") == "image":
-            src = config.ROOT / assets[a]["file"]
-            break
-    if src is None and order:  # grab a frame from the first clip
-        src = config.CLIPS_DIR / "thumb_frame.jpg"
-        run_ffmpeg(["-ss", "1", "-i", config.ROOT / assets[order[0]]["file"], "-frames:v", "1", src])
-    base = Image.open(src).convert("RGB") if src and Path(src).exists() else Image.new("RGB", size, (70, 55, 40))
-    base = ImageOps.fit(base, size, Image.LANCZOS, centering=(0.5, 0.4))
-    # warm vintage grade + punchy contrast
-    toned = ImageOps.colorize(ImageOps.grayscale(base), black=(18, 12, 6), white=(255, 238, 205))
-    base = Image.blend(base, toned, 0.55)
-    base = ImageEnhance.Contrast(base).enhance(1.25)
-    # bottom gradient + vignette for legible text
-    shade = Image.new("L", size, 0)
-    sd = ImageDraw.Draw(shade)
-    for y in range(H):
-        t = max(0.0, (y / H - 0.35) / 0.65)
-        sd.line([(0, y), (W, y)], fill=int(215 * t ** 1.3))
+    config.CLIPS_DIR.mkdir(parents=True, exist_ok=True)
+    cands = _thumb_candidates(manifest)
+    best = max(cands, key=_thumb_score) if cands else None
+    base = Image.open(best).convert("RGB") if best else Image.new("RGB", size, (60, 48, 36))
+    centering = (0.62, 0.4) if fmt == "long" else (0.5, 0.42)  # long: subject right of text
+    base = ImageOps.fit(base, size, Image.LANCZOS, centering=centering)
+    # punchy grade: auto-contrast, a little more colour, warm archival tint, sharpen
+    base = ImageOps.autocontrast(base, cutoff=1)
+    base = ImageEnhance.Contrast(base).enhance(1.18)
+    base = ImageEnhance.Color(base).enhance(1.25)
+    warm = ImageOps.colorize(ImageOps.grayscale(base), black=(10, 6, 2), white=(255, 236, 200))
+    base = Image.blend(base, warm, 0.18)
+    base = base.filter(ImageFilter.UnsharpMask(radius=2, percent=90, threshold=3))
+    # vignette
     vign = Image.new("L", size, 0)
-    ImageDraw.Draw(vign).ellipse([-W * 0.25, -H * 0.25, W * 1.25, H * 1.25], fill=255)
-    vign = vign.filter(ImageFilter.GaussianBlur(min(W, H) // 6))
-    dark = Image.new("RGB", size, (0, 0, 0))
-    base = Image.composite(dark, base, shade)
-    base = Image.composite(base, dark, vign)
+    ImageDraw.Draw(vign).ellipse([-W * 0.2, -H * 0.2, W * 1.2, H * 1.2], fill=255)
+    vign = vign.filter(ImageFilter.GaussianBlur(min(W, H) // 5))
+    base = Image.composite(base, Image.new("RGB", size, (0, 0, 0)), vign)
 
     d = ImageDraw.Draw(base)
-    margin = int(W * 0.05)
-    # year badge
     year = script.get("year") or ""
-    if year:
-        yf = _font(int(H * (0.11 if fmt == "short" else 0.2)))
-        bx = d.textbbox((0, 0), year, font=yf)
-        bw, bh = bx[2] - bx[0], bx[3] - bx[1]
-        pad = int(bh * 0.28)
-        x0 = (W - bw) // 2 - pad if fmt == "short" else margin
-        y0 = int(H * 0.08) if fmt == "short" else margin
-        d.rounded_rectangle([x0 + 8, y0 + 8, x0 + bw + 2 * pad + 8, y0 + bh + 2 * pad + 8],
-                            radius=pad, fill=(0, 0, 0))
-        d.rounded_rectangle([x0, y0, x0 + bw + 2 * pad, y0 + bh + 2 * pad], radius=pad,
-                            fill=config.THUMB_BADGE_RGB)
-        d.text((x0 + pad - bx[0], y0 + pad - bx[1]), year, font=yf, fill=(20, 16, 12))
-    # hook text
-    text = (script.get("thumbnail_text") or script.get("hook") or "").upper()
-    max_w = int(W * (0.88 if fmt == "short" else 0.72))
-    fs = int(H * (0.075 if fmt == "short" else 0.15))
-    while True:
-        font = _font(fs)
-        lines = _wrap(d, text, font, max_w)
-        if len(lines) <= 3 or fs < 30:
-            break
-        fs = int(fs * 0.9)
-    line_h = int(fs * 1.08)
-    y = H - margin - line_h * len(lines) - (int(H * 0.12) if fmt == "short" else 0)
-    for line in lines:
-        lw = d.textlength(line, font=font)
-        x = (W - lw) / 2 if fmt == "short" else margin
-        d.text((x, y), line, font=font, fill=(255, 255, 255), stroke_width=max(3, fs // 14),
-               stroke_fill=(0, 0, 0))
-        y += line_h
+    text = (script.get("thumbnail_text") or script.get("screen_hook") or script.get("hook") or "").upper()
+    white, yellow, magenta = (255, 255, 255), (255, 224, 0), (230, 20, 180)
+
+    if fmt == "long":
+        # dark fade on the left for the text column
+        fade = Image.new("L", size, 0)
+        fd = ImageDraw.Draw(fade)
+        for x in range(W):
+            t = max(0.0, 1 - x / (W * 0.68))
+            fd.line([(x, 0), (x, H)], fill=int(235 * t ** 1.4))
+        base = Image.composite(Image.new("RGB", size, (0, 0, 0)), base, fade)
+        d = ImageDraw.Draw(base)
+        margin, max_w = int(W * 0.05), int(W * 0.6)
+        fs = int(H * 0.2)
+        while True:
+            font = _font(fs)
+            lines = _layout_words(d, text, font, max_w)
+            if len(lines) <= 3 or fs < 40:
+                break
+            fs = int(fs * 0.9)
+        line_h = int(fs * 1.05)
+        block = line_h * len(lines)
+        y = max(int(H * 0.30), (H - block) // 2 + int(H * 0.08))
+        if year:
+            yf = _font(int(H * 0.13))
+            bx = d.textbbox((0, 0), year, font=yf)
+            pad = int((bx[3] - bx[1]) * 0.3)
+            bw, bh = bx[2] - bx[0] + 2 * pad, bx[3] - bx[1] + 2 * pad
+            by = y - bh - int(H * 0.04)
+            d.rounded_rectangle([margin + 6, by + 6, margin + bw + 6, by + bh + 6], radius=pad, fill=(0, 0, 0))
+            d.rounded_rectangle([margin, by, margin + bw, by + bh], radius=pad, fill=config.THUMB_BADGE_RGB)
+            d.text((margin + pad - bx[0], by + pad - bx[1]), year, font=yf, fill=(15, 12, 8))
+        for line in lines:
+            _rich_text(d, (margin, y), [(w, yellow if e else white) for w, e in line], font,
+                       stroke=max(4, fs // 12), shadow=max(4, fs // 14))
+            y += line_h
+    else:
+        # Shorts: white header box (same look as the video) + year badge at the bottom
+        margin, pad = int(W * 0.06), int(W * 0.035)
+        fs = int(W * 0.105)
+        while True:
+            font = _font(fs)
+            lines = _layout_words(d, text, font, W - 2 * margin - 2 * pad)
+            if len(lines) <= 3 or fs < 40:
+                break
+            fs = int(fs * 0.9)
+        line_h = int(fs * 1.15)
+        y0 = int(H * 0.11)
+        box_h = line_h * len(lines) + 2 * pad
+        d.rectangle([margin + 10, y0 + 10, W - margin + 10, y0 + box_h + 10], fill=(0, 0, 0))
+        d.rectangle([margin, y0, W - margin, y0 + box_h], fill=white)
+        y = y0 + pad
+        for line in lines:
+            lw = d.textlength(" ".join(w for w, _ in line), font=font)
+            x = (W - lw) / 2
+            for w, e in line:
+                d.text((x, y), w, font=font, fill=magenta if e else (16, 16, 16))
+                x += d.textlength(w + " ", font=font)
+            y += line_h
+        if year:
+            yf = _font(int(W * 0.16))
+            bx = d.textbbox((0, 0), year, font=yf)
+            pad2 = int((bx[3] - bx[1]) * 0.3)
+            bw, bh = bx[2] - bx[0] + 2 * pad2, bx[3] - bx[1] + 2 * pad2
+            x0, y1 = (W - bw) // 2, int(H * 0.80)
+            d.rounded_rectangle([x0 + 8, y1 + 8, x0 + bw + 8, y1 + bh + 8], radius=pad2, fill=(0, 0, 0))
+            d.rounded_rectangle([x0, y1, x0 + bw, y1 + bh], radius=pad2, fill=config.THUMB_BADGE_RGB)
+            d.text((x0 + pad2 - bx[0], y1 + pad2 - bx[1]), year, font=yf, fill=(15, 12, 8))
+
     out.parent.mkdir(parents=True, exist_ok=True)
     quality = 92
     while True:
@@ -295,7 +392,7 @@ def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
         if out.stat().st_size <= config.THUMB_MAX_BYTES or quality <= 50:
             break
         quality -= 8
-    log.info("Thumbnail written: %s", out)
+    log.info("Thumbnail written: %s (from %s)", out, best.name if best else "plain background")
     return out
 
 

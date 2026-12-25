@@ -17,6 +17,7 @@ That's 4 uploads a day. Each upload costs about 1,650 units of the YouTube API's
 | 2. Voiceover + word-timed captions | `edge-tts` (Andrew Multilingual, falls back to Ryan GB), rate +5%, pitch -2Hz | `temp/voice.mp3`, `temp/captions.ass` |
 | 3. Archival media (licence-checked, film first) | Internet Archive, Wikimedia Commons, NASA Images, Library of Congress | `temp/media/`, `output/credits.txt` |
 | 4. Render | FFmpeg: Ken Burns, crossfades, grain + vignette, captions, loudnorm, ambient bed at -24 dB | `output/final.mp4`, `output/thumbnail.jpg` |
+| 4b. Thumbnail | Pillow: picks the sharpest, most striking frame from the opening clips, applies a punchy grade, adds bold Montserrat text with a yellow keyword and an amber year badge (Shorts use the white header box) | `output/thumbnail.jpg` |
 | 5. Upload | YouTube Data API v3 (default `public`) | video ID, logged in `state/history.json` |
 
 ## Channel concept

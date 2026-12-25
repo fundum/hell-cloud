@@ -35,7 +35,7 @@ MOCK_SCRIPT = {
     "theme": "lost_nature_missions",
     "topic_key": "apollo-11-tv-broadcast-1969",
     "hook": "In 1969, one blurry black-and-white picture stopped the entire planet.",
-    "thumbnail_text": "ONE GRAINY PICTURE",
+    "thumbnail_text": "ONE *GRAINY* PICTURE",
     "screen_hook": "THE WHOLE WORLD WATCHED ONE *BLURRY* SCREEN",
     "narration_segments": [
         {"text": "In July 1969, one blurry black-and-white picture stopped the entire planet. "
@@ -185,9 +185,10 @@ WRITING RULES
 - "description": 2 short paragraphs (max 900 characters) summarising the story for YouTube.
   No links, no hashtags, no angle brackets.
 - "tags": 12-20 lowercase-friendly tags, no "#".
-- "thumbnail_text": 2-4 punchy words for the thumbnail that ADD to the title instead of
-  repeating it (no year; the year gets its own badge), e.g. title "1931: The Woman Who Woke
-  London with Dried Peas" -> thumbnail "HUMAN ALARM CLOCK".
+- "thumbnail_text": 2-4 punchy ALL-CAPS words for the thumbnail that ADD to the title
+  instead of repeating it (no year; the year gets its own badge). Wrap the ONE most
+  striking word in asterisks for yellow emphasis, e.g. title "1931: The Woman Who Woke
+  London with Dried Peas" -> thumbnail "HUMAN *ALARM* CLOCK".
 - "screen_hook": 3-7 word ALL-CAPS hook shown in a header box at the top of the Short for
   the whole video. Punchy and intriguing, like a tabloid headline or "POV:" line, honest to
   the story. Wrap exactly ONE key word in asterisks for colour emphasis.
