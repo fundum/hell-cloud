@@ -1,3 +1,44 @@
 {
-  "videos": []
+  "videos": [
+    {
+      "date": "2026-12-25",
+      "title": "1931: The Woman Who Woke London with Dried Peas",
+      "topic_key": "london-knocker-upper",
+      "year": "1931",
+      "theme": "voices_everyday_life",
+      "format": "short",
+      "video_id": "7g5axq-IcCk",
+      "dry_run": false
+    },
+    {
+      "date": "2026-12-25",
+      "title": "1933: The Last Living Tasmanian Tiger Caught on Film",
+      "topic_key": "last-thylacine-footage",
+      "year": "1933",
+      "theme": "lost_nature_missions",
+      "format": "short",
+      "video_id": "YPJ4vkrLkLM",
+      "dry_run": false
+    },
+    {
+      "date": "2026-12-25",
+      "title": "1939: The Seven-Foot Robot That Smoked Cigarettes",
+      "topic_key": "1939-elektro-the-robot",
+      "year": "1939",
+      "theme": "wait_that_was_real",
+      "format": "short",
+      "video_id": "EQaNiVpgCXA",
+      "dry_run": false
+    },
+    {
+      "date": "2026-12-25",
+      "title": "1930s: Three Vanished Realities Caught on Film",
+      "topic_key": "compilation-2026-12-25",
+      "year": "1930s",
+      "theme": "compilation",
+      "format": "long",
+      "video_id": "zBzEj_AWxSc",
+      "dry_run": false
+    }
+  ]
 }
