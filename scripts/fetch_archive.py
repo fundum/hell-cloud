@@ -550,6 +550,9 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
     f = Fetcher()
     plan = []
     clip_load: dict[str, int] = {}   # shots assigned to each film clip so far
+    # keywords from the title as a last search for footage, e.g. "Robot Smoked Cigarettes"
+    title_core = re.sub(r"^(1[89]\d\d|19\d0s)\s*[:\-]\s*", "", script.get("title", ""))
+    title_q = [q for q in (simplify(title_core), " ".join(title_core.split()[:3])) if q]
     for i, seg in enumerate(script["narration_segments"]):
         n_shots = max(1, math.ceil(slots[i] / spec["shot_max"]))
         log.info("Segment %d/%d: %d shot(s), visual %r", i + 1, len(slots), n_shots, seg["visual"])
@@ -561,7 +564,7 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
         # 1) moving footage first - each clip covers up to SHOTS_PER_CLIP shots.
         #    Try the segment's phrases, then every search phrase of the whole story.
         want_clips = math.ceil(n_shots / config.SHOTS_PER_CLIP)
-        story_q = extra_q + [simplify(q) for q in extra_q]
+        story_q = extra_q + [simplify(q) for q in extra_q] + title_q
         video_queries = list(dict.fromkeys(q for q in queries + story_q if q))
         clips: list[str] = []
         for q in video_queries:
@@ -572,15 +575,19 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
         # 2) still short? borrow spare cuts from clips already found for this story
         if len(clips) < want_clips:
             spare = [a for a, rec in f.assets.items() if rec["kind"] == "video"
-                     and a not in clips and clip_load.get(a, 0) < config.SHOTS_PER_CLIP]
+                     and a not in clips and clip_load.get(a, 0) < config.MAX_CLIP_CUTS]
             spare.sort(key=lambda a: clip_load.get(a, 0))
             clips += spare[: want_clips - len(clips)]
-        for k in range(n_shots):  # interleave clips so cuts alternate sources
-            if clips and k < len(clips) * config.SHOTS_PER_CLIP:
-                a = clips[k % len(clips)]
-                ids.append(a)
-                clip_load[a] = clip_load.get(a, 0) + 1
-        # 3) stills only as a last resort
+        k = 0
+        while clips and len(ids) < n_shots:  # interleave clips so cuts alternate sources
+            usable = [a for a in clips if clip_load.get(a, 0) < config.MAX_CLIP_CUTS]
+            if not usable:
+                break
+            a = usable[k % len(usable)]
+            ids.append(a)
+            clip_load[a] = clip_load.get(a, 0) + 1
+            k += 1
+        # 3) stills only as a true last resort (no film with unused footage left)
         for q in queries:
             if len(ids) >= n_shots:
                 break
@@ -605,8 +612,10 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
             own = list(dict.fromkeys(ids))
             # prefer film; a clip can serve more shots than a still before it feels repetitive
             def limit(a: str) -> int:
-                return (config.SHOTS_PER_CLIP + 1) if f.assets[a]["kind"] == "video" else config.MAX_ASSET_REUSE + 1
-            choices = sorted(own or pool, key=lambda a: (f.assets[a]["kind"] != "video", f.assets[a]["uses"]))
+                return config.MAX_CLIP_CUTS if f.assets[a]["kind"] == "video" else config.MAX_ASSET_REUSE + 1
+            films = [a for a in pool if f.assets[a]["kind"] == "video"]
+            choices = sorted(list(dict.fromkeys(own + films)) or pool,
+                             key=lambda a: (f.assets[a]["kind"] != "video", f.assets[a]["uses"]))
             cand = next((a for a in choices if f.assets[a]["uses"] < limit(a)), None)
             if cand is None:
                 cand = min(pool, key=lambda a: f.assets[a]["uses"])

@@ -134,20 +134,23 @@ FORMATS = {
         "words": (115, 140),          # ~45-55 s of narration
         "segments": (5, 7),
         "shot_max": 4.5,              # seconds per visual before cutting
-        "fg_overscan": 1.30,          # fit-in-frame scale for mismatched aspect
-        "caption_font_size": 78,
-        "caption_outline": 5,
+        "fg_overscan": 1.45,          # fit-in-frame scale for mismatched aspect
+        "caption_font_size": 82,
+        "caption_outline": 6,
         "caption_margin_v": 600,      # keep above Shorts UI
         "caption_margin_lr": (90, 150),
         "caption_max_words": 4,
         "caption_max_chars": 22,
         "caption_highlight": True,
         "caption_pop": 112,           # active word grows 12%
-        "title_on_screen": True,      # title pinned at the top of Shorts
-        "title_font_size": 64,
-        "title_box_pad": 16,
-        "title_margin_lr": 70,
-        "title_margin_v": 230,        # below the Shorts top bar
+        "caption_upper": True,        # bold italic uppercase captions (Shorts style)
+        "caption_font": "Montserrat Black Italic",
+        "title_on_screen": True,      # hook header pinned at the top of Shorts
+        "title_font_size": 88,
+        "title_box_pad": 22,
+        "title_margin_lr": 60,
+        "title_margin_v": 190,        # never higher than this (Shorts top bar)
+        "header_bottom": 0.225,       # header box ends where the footage band starts
         "year_font_size": 120,
         "year_margin_v": 300,
     },
@@ -166,6 +169,8 @@ FORMATS = {
         "caption_max_chars": 46,
         "caption_highlight": True,
         "caption_pop": 106,
+        "caption_upper": False,
+        "caption_font": "Montserrat ExtraBold",
         "title_on_screen": False,     # long videos: year badge for the opening seconds
         "title_font_size": 52,
         "title_box_pad": 12,
@@ -213,10 +218,11 @@ ALLOW_CC_BY_SA = os.getenv("ALLOW_CC_BY_SA", "false").lower() == "true"
 MIN_IMAGE_SIDE = 480               # px, shorter side
 MAX_IMAGE_BYTES = 40 * 1024 * 1024
 WIKIMEDIA_THUMB_WIDTH = 2560
-VIDEO_CLIP_SECONDS = 16            # length trimmed from remote archival films
+VIDEO_CLIP_SECONDS = 24            # length trimmed from remote archival films
 # Moving footage first: every shot tries a film clip before falling back to a still.
 # One downloaded clip feeds several shots (cut from different points in the clip).
-SHOTS_PER_CLIP = 3
+SHOTS_PER_CLIP = 4                 # cuts planned per clip when footage is plentiful
+MAX_CLIP_CUTS = 6                  # a clip may be reused this often before any photo is used
 MAX_VIDEOS = {"short": int(os.getenv("MAX_VIDEOS_SHORT", "16")),
               "long": int(os.getenv("MAX_VIDEOS_LONG", "50"))}
 REMOTE_TRIM_TIMEOUT = 150          # seconds for ffmpeg to grab a remote clip
@@ -282,14 +288,17 @@ CAPTION_PRIMARY = "&H00FFFFFF"     # ASS colours: &HAABBGGRR
 CAPTION_HIGHLIGHT = "&H003CC8FF"   # amber
 # Colorful captions: the spoken word lights up; colour rotates per caption line.
 CAPTION_COLORS = [
-    "&H003CC8FF",  # amber   #FFC83C
-    "&H00FFE14D",  # cyan    #4DE1FF
+    "&H0000F0FF",  # yellow  #FFF000
+    "&H00FFE01E",  # cyan    #1EE0FF
     "&H00A85CFF",  # pink    #FF5CA8
     "&H005CFF7C",  # lime    #7CFF5C
     "&H003D8AFF",  # orange  #FF8A3D
 ]
-TITLE_TEXT = "&H00FFFFFF"
-TITLE_BOX = "&H50000000"           # ~70% opaque black box behind the title
+# Shorts header: white box, black heavy uppercase text, one keyword in magenta.
+HEADER_FONT = "Montserrat ExtraBold"
+TITLE_TEXT = "&H00101010"          # near-black text
+TITLE_BOX = "&H00FFFFFF"           # solid white box
+TITLE_EMPHASIS = "&H00B414E6"      # magenta #E614B4
 CAPTION_OUTLINE = "&H00000000"
 CAPTION_SHADOW = "&H96000000"
 YEAR_BADGE_BG = "&H003CC8FF"
@@ -303,6 +312,7 @@ THUMB_MAX_BYTES = 2 * 1024 * 1024  # YouTube limit
 THUMB_BADGE_RGB = (255, 200, 60)
 
 FONT_CANDIDATES_BOLD = [
+    str(ASSETS_DIR / "fonts" / "Montserrat-ExtraBold.ttf"),
     "C:/Windows/Fonts/impact.ttf",
     "C:/Windows/Fonts/arialbd.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",

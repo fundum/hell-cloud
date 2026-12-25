@@ -9,7 +9,7 @@ A zero-cost pipeline that writes, narrates, assembles and uploads 20th-century a
 
 That's 4 uploads a day. Each upload costs about 1,650 units of the YouTube API's default free quota of 10,000 units a day.
 
-**Moving footage comes first.** Each shot tries to get a real archival film clip (Internet Archive / Prelinger, NASA, Wikimedia Commons) before it falls back to a still photo. It tries every search phrase in the story, then reuses spare cuts from clips it already found; a still photo with Ken Burns motion is the last resort. One downloaded clip can feed up to three shots, each cut from a different point in the clip.
+**Moving footage comes first.** Each shot tries to get a real archival film clip (Internet Archive / Prelinger, NASA, Wikimedia Commons) before it falls back to a still photo. It tries every search phrase in the story, then reuses spare cuts from clips it already found; a still photo with Ken Burns motion is the last resort. It pulls 24 seconds from each film, so one clip can supply up to 6 different cuts. A photo appears only when no clip found for the story has any unused footage left.
 
 | Step | Tool | Output |
 |---|---|---|
@@ -27,7 +27,7 @@ Gemini can pick any story from 1900–1999 across three themes, and it may blend
 2. **Lost Nature, Missions & Extinct Species**: 16mm expeditions, extinct animals, Apollo/NASA missions, ocean and jungle exploration.
 3. **"Wait, That Was Real?"**: 1960s predictions, disappearing jobs, strange safety films, pre-internet tech.
 
-Gemini writes 5 title options and keeps the strongest. Every title is 40–65 characters, opens a curiosity gap with a surprising specific detail, and promises only what the video delivers. Shorts show the title pinned at the top, with the year in amber, and colorful word-by-word captions. Every title opens with a year or decade hook, for example *"1958: What a Normal Day in Bombay Looked Like"*. `state/history.json` exists only to stop the same story from being made twice.
+Gemini writes 5 title options and keeps the strongest. Every title is 40–65 characters, opens a curiosity gap with a surprising specific detail, and promises only what the video delivers. Shorts have a white header box pinned at the top, holding a short all-caps hook that Gemini writes with one keyword in magenta (for example "SHE WOKE LONDON WITH *PEAS*"), plus bold italic uppercase captions where the spoken word lights up in yellow, cyan, pink or lime. The font is Montserrat (SIL Open Font License, included in `assets/fonts/`). Every title opens with a year or decade hook, for example *"1958: What a Normal Day in Bombay Looked Like"*. `state/history.json` exists only to stop the same story from being made twice.
 
 **Guardrail (light touch):** no political or confidential/classified subjects. That rules out elections, politicians as the subject, policy debates, leaks, espionage and propaganda. The prompt says so, and a keyword check (`BLOCKED_TERMS` in `config.py`) runs on both the topic and every media title.
 

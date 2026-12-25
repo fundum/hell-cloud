@@ -163,7 +163,63 @@ def _title_text(title: str, year: str) -> str:
     return t
 
 
-def build_ass(words: list[dict], fmt: str, year: str, total: float, title: str = "") -> str:
+def _header_text(hook: str) -> str:
+    """'SHE WOKE LONDON WITH *PEAS*' -> header text with the starred word in magenta."""
+    t = _ass_escape(hook.upper())
+    if "*" not in t:  # no marked word: emphasise the last one
+        parts = t.rsplit(" ", 1)
+        t = f"{parts[0]} *{parts[1]}*" if len(parts) == 2 else t
+    return re.sub(r"\*([^*]+)\*", lambda m: f"{{\\c{config.TITLE_EMPHASIS}}}{m.group(1)}"
+                  f"{{\\c{config.TITLE_TEXT}}}", t, count=1).replace("*", "")
+
+
+def header_events(hook: str, spec: dict, end: float) -> list[str]:
+    """One solid full-width white box with the wrapped hook centred on it,
+    sitting just above the footage band (like popular archival Shorts)."""
+    from PIL import ImageFont
+
+    W, H = spec["width"], spec["height"]
+    fs, pad, margin = spec["title_font_size"], spec["title_box_pad"], spec["title_margin_lr"]
+    font_file = config.ASSETS_DIR / "fonts" / "Montserrat-ExtraBold.ttf"
+    try:
+        font = ImageFont.truetype(str(font_file), fs)
+        width = lambda t: font.getlength(t)
+    except OSError:
+        width = lambda t: len(t) * fs * 0.62
+    plain = hook.upper().replace("*", "")
+    max_w = W - 2 * margin - 2 * pad
+    lines, cur = [], ""
+    for word in hook.upper().split():
+        trial = f"{cur} {word}".strip()
+        if width(trial.replace("*", "")) <= max_w or not cur:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur = word
+    if cur:
+        lines.append(cur)
+    line_h = int(fs * 1.18)
+    box_h = len(lines) * line_h + 2 * pad
+    band_top = int(H * spec.get("header_bottom", 0.225))
+    y0 = max(spec["title_margin_v"], band_top - box_h)
+    x0, x1, y1 = margin, W - margin, y0 + box_h
+    text = r"\N".join(_header_text(l) if "*" in l else _ass_escape(l) for l in lines)
+    if "*" not in hook and plain:  # no marked word: emphasise the last word of the hook
+        text = r"\N".join(_ass_escape(l) for l in lines[:-1] + [""])
+        last = lines[-1].rsplit(" ", 1)
+        tail = (f"{_ass_escape(last[0])} " if len(last) == 2 else "") + \
+            f"{{\\c{config.TITLE_EMPHASIS}}}{_ass_escape(last[-1])}{{\\c{config.TITLE_TEXT}}}"
+        text = (text + tail) if len(lines) > 1 else tail
+    t0, t1 = _ass_time(0.0), _ass_time(end)
+    box = (f"Dialogue: 1,{t0},{t1},HeaderBox,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\fad(300,0)}}"
+           f"m {x0} {y0} l {x1} {y0} l {x1} {y1} l {x0} {y1}{{\\p0}}")
+    words = (f"Dialogue: 2,{t0},{t1},Title,,0,0,0,,{{\\an8\\pos({W // 2},{y0 + pad})\\fad(300,0)}}"
+             f"{text}")
+    return [box, words]
+
+
+def build_ass(words: list[dict], fmt: str, year: str, total: float, title: str = "",
+              hook: str = "") -> str:
     spec = config.FORMATS[fmt]
     W, H = spec["width"], spec["height"]
     ml, mr = spec["caption_margin_lr"]
@@ -179,8 +235,9 @@ YCbCr Matrix: TV.709
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,{config.CAPTION_FONT},{fs},{config.CAPTION_PRIMARY},{config.CAPTION_HIGHLIGHT},{config.CAPTION_OUTLINE},{config.CAPTION_SHADOW},-1,0,0,0,100,100,0.5,0,1,{ol},2,2,{ml},{mr},{spec['caption_margin_v']},1
-Style: Title,{config.CAPTION_FONT},{spec['title_font_size']},{config.TITLE_TEXT},{config.TITLE_TEXT},{config.TITLE_BOX},&H00000000,-1,0,0,0,100,100,0.5,0,3,{spec['title_box_pad']},0,8,{spec['title_margin_lr']},{spec['title_margin_lr']},{spec['title_margin_v']},1
+Style: Caption,{spec.get('caption_font', config.CAPTION_FONT)},{fs},{config.CAPTION_PRIMARY},{config.CAPTION_HIGHLIGHT},{config.CAPTION_OUTLINE},{config.CAPTION_SHADOW},0,0,0,0,100,100,1,0,1,{ol},3,2,{ml},{mr},{spec['caption_margin_v']},1
+Style: Title,{config.HEADER_FONT},{spec['title_font_size']},{config.TITLE_TEXT},{config.TITLE_TEXT},{config.TITLE_BOX},&H00000000,0,0,0,0,100,100,0.5,0,1,0,0,8,{spec['title_margin_lr']},{spec['title_margin_lr']},{spec['title_margin_v']},1
+Style: HeaderBox,{config.HEADER_FONT},10,{config.TITLE_BOX},{config.TITLE_BOX},{config.TITLE_BOX},&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 Style: Year,{config.CAPTION_FONT},{yfs},{config.YEAR_BADGE_TEXT},{config.YEAR_BADGE_TEXT},{config.YEAR_BADGE_BG},&H64000000,-1,0,0,0,100,100,4,0,3,{max(10, yfs // 7)},0,8,40,40,{spec['year_margin_v']},1
 
 [Events]
@@ -188,9 +245,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines: list[str] = []
     show_title = bool(title) and spec.get("title_on_screen")
-    if show_title:  # pinned at the top for the whole video
-        lines.append(f"Dialogue: 2,{_ass_time(0.0)},{_ass_time(total + config.OUTRO_PAD)},Title,,0,0,0,,"
-                     f"{{\\fad(300,0)}}{_title_text(title, year)}")
+    if show_title:  # hook header pinned at the top for the whole video
+        lines += header_events(hook or title, spec, total + config.OUTRO_PAD)
     if year and not show_title:
         end = min(config.YEAR_BADGE_SECONDS, max(1.5, total))
         lines.append(f"Dialogue: 1,{_ass_time(0.15)},{_ass_time(end)},Year,,0,0,0,,"
@@ -204,7 +260,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             end = nxt_start  # no flicker between consecutive captions
         if nxt_start is not None:
             end = min(end, nxt_start)
-        texts = [_ass_escape(w["text"]) for w in chunk]
+        texts = [_ass_escape(w["text"].upper() if spec.get("caption_upper") else w["text"])
+                 for w in chunk]
         if spec["caption_highlight"]:
             color = config.CAPTION_COLORS[ci % len(config.CAPTION_COLORS)]  # rotate per caption
             pop = spec.get("caption_pop", 100)
@@ -265,7 +322,7 @@ def generate(script: dict | None = None, fmt: str | None = None) -> dict:
                 "-c:a", "libmp3lame", "-b:a", config.AUDIO_BITRATE, config.VOICE_FILE])
 
     config.CAPTIONS_FILE.write_text(build_ass(all_words, fmt, script.get("year", ""), cursor,
-                                              script.get("title", "")),
+                                              script.get("title", ""), script.get("screen_hook", "")),
                                     encoding="utf-8")
     result = {"format": fmt, "total": round(cursor, 3), "segments": timing,
               "voice": config.VOICE, "words": all_words}

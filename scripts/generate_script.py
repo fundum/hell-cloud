@@ -36,6 +36,7 @@ MOCK_SCRIPT = {
     "topic_key": "apollo-11-tv-broadcast-1969",
     "hook": "In 1969, one blurry black-and-white picture stopped the entire planet.",
     "thumbnail_text": "ONE GRAINY PICTURE",
+    "screen_hook": "THE WHOLE WORLD WATCHED ONE *BLURRY* SCREEN",
     "narration_segments": [
         {"text": "In July 1969, one blurry black-and-white picture stopped the entire planet. "
                  "Families crowded around tiny television sets, waiting for a signal from a quarter of a million miles away.",
@@ -187,12 +188,16 @@ WRITING RULES
 - "thumbnail_text": 2-4 punchy words for the thumbnail that ADD to the title instead of
   repeating it (no year; the year gets its own badge), e.g. title "1931: The Woman Who Woke
   London with Dried Peas" -> thumbnail "HUMAN ALARM CLOCK".
+- "screen_hook": 3-7 word ALL-CAPS hook shown in a header box at the top of the Short for
+  the whole video. Punchy and intriguing, like a tabloid headline or "POV:" line, honest to
+  the story. Wrap exactly ONE key word in asterisks for colour emphasis.
+  e.g. "SHE WOKE LONDON WITH *PEAS*", "POV: YOUR ALARM CLOCK IS A *PERSON*".
 - "year": the year or decade shown in the title, e.g. "1958" or "1920s".
 - "topic_key": short kebab-case slug identifying this exact story.
 
 Return ONLY a JSON object with exactly these keys:
 {{"title_options": [str, str, str, str, str], "title": str, "year": str, "theme": one of {list(config.THEMES)}, "topic_key": str,
- "hook": str, "thumbnail_text": str,
+ "hook": str, "thumbnail_text": str, "screen_hook": str,
  "narration_segments": [{{"text": str, "visual": str, "chapter": str (optional)}}, ...],
  "search_queries": [str, ...], "description": str, "tags": [str, ...]}}"""
 
@@ -355,6 +360,8 @@ def validate(script: dict, fmt: str) -> dict:
         script["theme"] = "voices_everyday_life"
     script["topic_key"] = str(script.get("topic_key") or script["title"]).strip()
     script["thumbnail_text"] = str(script.get("thumbnail_text") or script["hook"])[:60]
+    hook = re.sub(r"[<>{}\\]", "", str(script.get("screen_hook") or script["thumbnail_text"])).strip()
+    script["screen_hook"] = " ".join(hook.split()[:9]).upper()
     script["format"] = fmt
     script["word_count"] = words
     hits = blocked_terms_in(script["title"], script["hook"], script["description"], script["tags"])
