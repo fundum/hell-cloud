@@ -112,10 +112,10 @@ ARCHIVE_IMAGE_EXCLUDE = ["files", "file", "document", "documents", "report", "me
 # ---------------------------------------------------------------------------
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+# Tried in order after GEMINI_MODEL. If none exist for this API key, the script asks
+# Google which models are available and picks the newest text "flash" model itself.
 GEMINI_FALLBACK_MODELS = [
-    "gemini-flash-latest",
     "gemini-2.5-flash-lite",
-    "gemini-flash-lite-latest",
 ]
 GEMINI_TEMPERATURE = 1.0
 GEMINI_MAX_RETRIES = 3          # per model, for 429/5xx

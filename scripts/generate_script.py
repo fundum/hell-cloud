@@ -187,6 +187,31 @@ Return ONLY a JSON object with exactly these keys:
 # ---------------------------------------------------------------------------
 # Gemini call with retries + model fallback
 # ---------------------------------------------------------------------------
+_WORKING_MODEL: str | None = None   # remembered for the rest of the run
+
+
+def discover_models(client) -> list[str]:
+    """Text Flash models this key can use, newest first (full Flash before Flash-Lite)."""
+    names = []
+    try:
+        for m in client.models.list():
+            name = m.name.split("/")[-1]
+            acts = getattr(m, "supported_actions", None) or []
+            if acts and "generateContent" not in acts:
+                continue
+            if not re.fullmatch(r"gemini-\d+(\.\d+)?-flash(-lite)?", name):
+                continue  # skips image/omni/preview/embedding variants
+            names.append(name)
+    except Exception as exc:
+        log.warning("Could not list Gemini models: %s", exc)
+
+    def key(n: str):
+        ver = float(re.search(r"gemini-(\d+(?:\.\d+)?)", n).group(1))
+        return ("-lite" in n, -ver)
+
+    return sorted(set(names), key=key)
+
+
 def _call_gemini(prompt: str) -> str:
     if not config.GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is not set (use --mock to test without it).")
@@ -194,8 +219,13 @@ def _call_gemini(prompt: str) -> str:
     from google.genai import errors as genai_errors
     from google.genai import types
 
+    global _WORKING_MODEL
     client = genai.Client(api_key=config.GEMINI_API_KEY)
-    models = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS if m != config.GEMINI_MODEL]
+    if _WORKING_MODEL:
+        models = [_WORKING_MODEL]
+    else:
+        models = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS if m != config.GEMINI_MODEL]
+    discovered = False
     gen_config = types.GenerateContentConfig(
         system_instruction=SYSTEM_INSTRUCTION,
         temperature=config.GEMINI_TEMPERATURE,
@@ -203,27 +233,43 @@ def _call_gemini(prompt: str) -> str:
         max_output_tokens=16384,
     )
     last_exc: Exception | None = None
-    for model in models:
+    i = 0
+    while i < len(models):
+        model = models[i]
+        i += 1
         for attempt in range(1, config.GEMINI_MAX_RETRIES + 1):
             try:
                 log.info("Asking %s (attempt %d)", model, attempt)
                 resp = client.models.generate_content(model=model, contents=prompt, config=gen_config)
                 text = resp.text or ""
                 if text.strip():
+                    if model != _WORKING_MODEL:
+                        log.info("Using Gemini model: %s", model)
+                    _WORKING_MODEL = model
                     return text
                 raise RuntimeError("empty response")
             except genai_errors.APIError as exc:
                 last_exc = exc
                 code = getattr(exc, "code", None)
                 log.warning("Gemini %s error %s: %s", model, code, str(exc)[:200])
+                if code == 503 and attempt >= 2:
+                    break  # model overloaded: switch models instead of waiting
                 if code in (429, 500, 502, 503, 504):
                     time.sleep(min(60, 8 * attempt * attempt))
                     continue
-                break  # 400/403/404: try next model
+                if code in (401, 403) and "model" not in str(exc).lower():
+                    raise RuntimeError(f"Gemini rejected the API key: {exc}") from exc
+                break  # 400/404: try next model
             except Exception as exc:  # network hiccup or empty body
                 last_exc = exc
                 log.warning("Gemini %s failed: %s", model, exc)
                 time.sleep(5 * attempt)
+        if i >= len(models) and not discovered:  # configured names all failed: ask Google
+            discovered = True
+            extra = [m for m in discover_models(client) if m not in models]
+            if extra:
+                log.info("Discovered available models: %s", ", ".join(extra[:5]))
+                models += extra
     raise RuntimeError(f"All Gemini models failed: {last_exc}")
 
 
