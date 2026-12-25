@@ -140,6 +140,11 @@ across - and may blend - these three themes:
 {themes}
 {focus}"""
     return task + f"""
+ON THIS DAY: today is {date.today():%B %d}. If a genuinely strong story (that fits the rules)
+happened on this date or this week in 1900-1999, prefer it and mention it naturally
+("On this day in 1925 ..."); its title may start with the date, e.g. "{date.today():%b %d}, 1925: ...".
+Only do this if you are CERTAIN of the exact date (well-documented events); otherwise pick
+the best story regardless of date. Never force a weak story just for the date.
 MOVING FOOTAGE MATTERS MOST: viewers watch real archival film far longer than still photos,
 so prefer stories that surely have public-domain FILM (Prelinger/educational/industrial films,
 newsreels, NASA mission footage, expedition reels, home movies).
@@ -160,7 +165,8 @@ Do NOT repeat any of these past stories (pick a clearly different story):
 WRITING RULES
 - TITLE (most important for clicks). First write 5 different "title_options", then set
   "title" to the single strongest one. Every title must:
-  * start with the year or decade + colon, e.g. "1958: ..." or "1920s: ...";
+  * start with the year or decade + colon, e.g. "1958: ..." or "1920s: ..." (or the
+    date + year for on-this-day stories, e.g. "Dec 26, 1925: ...");
   * be 40-65 characters in total (longer gets cut off in search and the Shorts feed);
   * open a curiosity gap: a surprising, specific, concrete detail that makes people need
     the answer, without giving the answer away;
@@ -173,8 +179,10 @@ WRITING RULES
   Cooked Dinner Before You Got Home".
 - Narration: ORIGINAL storytelling in second person / present-tense moments where it helps,
   {w_lo}-{w_hi} words total, split into {s_lo}-{s_hi} segments of roughly equal length.
-  Segment 1 is the hook: open with the most surprising concrete detail in the first sentence.
-  The last segment lands a satisfying reflection (no "like and subscribe").
+  Segment 1 is the HOOK: the very first sentence (max 14 words, spoken in the first
+  few seconds) must state the most surprising concrete detail of the story - no
+  scene-setting, no "imagine", no "in the early 1900s" warm-up.
+  {"LOOP ENDING (Shorts): the final sentence must flow naturally back into the first sentence, so a viewer who keeps watching hears one continuous thought when the Short replays (e.g. last line '...which is how one woman ended up waking all of London -' leading into the first line 'with nothing but dried peas.'). No 'like and subscribe'." if fmt == "short" else "The last segment lands a satisfying reflection (no 'like and subscribe')."}
   Plain spoken English, short sentences, no lists, no stage directions, no emojis,
   no markdown, spell numbers the way a narrator would say them.
 - For EVERY segment give a "visual": a short, concrete archive search phrase (2-4 words)
@@ -309,7 +317,8 @@ def pick_title(script: dict) -> str:
     clean = lambda t: re.sub(r"\s+", " ", re.sub(r"[<>#]", "", str(t))).strip().rstrip("?")
     chosen = clean(script.get("title", ""))
     options = [clean(t) for t in (script.get("title_options") or []) if str(t).strip()]
-    good = lambda t: 30 <= len(t) <= 70 and re.match(r"^(1[89]\d\d|19\d0s)", t)
+    good = lambda t: 30 <= len(t) <= 70 and re.match(
+        r"^((1[89]\d\d|19\d0s)|[A-Z][a-z]{2,8}\.? \d{1,2}, 19\d\d)", t)
     if chosen and good(chosen):
         return chosen[:100]
     for t in options:

@@ -205,7 +205,9 @@ def _archive_query(query: str, kind: str, trusted: bool) -> list[dict]:
     mediatype = "movies" if kind == "video" else "image"
     q = f"({query}) AND mediatype:{mediatype}"
     if trusted:
-        q += " AND collection:(" + " OR ".join(config.ARCHIVE_TRUSTED_COLLECTIONS) + ")"
+        space = any(k in query.lower() for k in config.SPACE_KEYWORDS)
+        cols = [c for c in config.ARCHIVE_TRUSTED_COLLECTIONS if space or c != "nasa"]
+        q += " AND collection:(" + " OR ".join(cols) + ")"
     else:
         q += " AND licenseurl:*creativecommons*"
     if kind == "image":
@@ -242,8 +244,8 @@ def search_archive(query: str, kind: str) -> list[Candidate]:
             year = int(str(doc.get("year") or "0")[:4])
         except ValueError:
             year = 0
-        if year >= 2000 and not re.search(r"\b19\d\d", title):
-            continue  # modern uploads, not archival material
+        if (year >= 2000 and not re.search(r"\b19\d\d", title)) or re.search(r"\b20\d\d\b", title):
+            continue  # modern uploads / modern footage, not archival material
         if blocked_terms_in(title) or not relevant(query, title, _first(doc.get("subject")),
                                                    _first(doc.get("description"))[:800]):
             continue
@@ -622,6 +624,7 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
             ids.append(cand)
             f.assets[cand]["uses"] += 1
 
+    open_on_best_clip(plan, f.assets, script)
     used = {a for p in plan for a in p["assets"]}
     assets = {k: v for k, v in f.assets.items() if k in used}
     manifest = {"format": fmt, "segments": plan, "assets": assets}
@@ -630,6 +633,50 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
     log.info("Media ready: %d unique assets (%d videos) for %d segments",
              len(assets), sum(1 for a in assets.values() if a["kind"] == "video"), len(plan))
     return manifest
+
+
+def open_on_best_clip(plan: list[dict], assets: dict, script: dict | None = None) -> None:
+    """Make the very first shot the most striking film clip: the first frames decide
+    whether viewers keep watching. Scores the frame that will actually be shown first."""
+    from scripts.render_video import _thumb_score
+    from scripts.utils import run_ffmpeg
+
+    if not plan or not plan[0]["assets"]:
+        return
+    # candidates: clips used in the first half of the video (keeps the story order sane)
+    half = plan[: max(1, (len(plan) + 1) // 2)]
+    clips = list(dict.fromkeys(a for p in half for a in p["assets"] if assets[a]["kind"] == "video"))
+    if not clips:
+        return
+    config.CLIPS_DIR.mkdir(parents=True, exist_ok=True)
+    scores = {}
+    for a in clips:
+        frame = config.CLIPS_DIR / f"open_{a}.jpg"
+        try:
+            run_ffmpeg(["-ss", "0.5", "-i", config.ROOT / assets[a]["file"], "-frames:v", "1", frame])
+            scores[a] = _thumb_score(frame)
+        except Exception:
+            continue
+    if not scores:
+        return
+    best = max(scores, key=scores.get)
+    if script and len(scores) > 1:  # let Gemini judge which opening frame grabs attention
+        from scripts.vision import pick_frame
+
+        ids = list(scores)
+        idx = pick_frame([config.CLIPS_DIR / f"open_{a}.jpg" for a in ids], "opening",
+                         script.get("title", ""), script.get("hook", ""))
+        if idx is not None:
+            best = ids[idx]
+    first = plan[0]["assets"]
+    if first[0] == best:
+        return
+    if best in first:
+        first.remove(best)
+        first.insert(0, best)
+    else:
+        first[0] = best
+    log.info("Opening shot: %s (most striking clip)", assets[best]["title"][:60])
 
 
 def credit_lines(assets: dict) -> list[str]:

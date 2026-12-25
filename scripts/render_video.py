@@ -125,20 +125,20 @@ def render_video_clip(src: Path, out: Path, dur: float, W: int, H: int, overscan
 # ---------------------------------------------------------------------------
 # Crossfade joining
 # ---------------------------------------------------------------------------
-def xfade_join(clips: list[Path], durs: list[float], out: Path, tag: str) -> tuple[Path, float]:
+def xfade_join(clips: list[Path], durs: list[float], out: Path, tag: str,
+               T: float = config.CROSSFADE) -> tuple[Path, float]:
     """Join clips with crossfades. Clip k (k>0) starts at sum(durs[:k]) - k*T.
     Large lists are joined in groups so memory stays flat."""
-    T = config.CROSSFADE
     if len(clips) == 1:
         return clips[0], durs[0]
     if len(clips) > config.XFADE_GROUP:
         parts, pdurs = [], []
         for g in range(0, len(clips), config.XFADE_GROUP):
             p, d = xfade_join(clips[g:g + config.XFADE_GROUP], durs[g:g + config.XFADE_GROUP],
-                              config.CLIPS_DIR / f"{tag}_g{g:03d}.mp4", f"{tag}_g{g:03d}")
+                              config.CLIPS_DIR / f"{tag}_g{g:03d}.mp4", f"{tag}_g{g:03d}", T)
             parts.append(p)
             pdurs.append(d)
-        return xfade_join(parts, pdurs, out, tag + "_top")
+        return xfade_join(parts, pdurs, out, tag + "_top", T)
     args: list = []
     for c in clips:
         args += ["-i", c]
@@ -245,20 +245,28 @@ def _thumb_candidates(manifest: dict, limit_assets: int = 6) -> list[Path]:
 
 
 def _thumb_score(path: Path) -> float:
-    """Prefer sharp, contrasty, colourful, well-exposed frames."""
+    """Prefer clear, well-exposed frames with real structure (people, buildings, vehicles).
+    Film grain and snow texture look 'sharp' to a naive edge detector, so edges are
+    measured after smoothing and only in the centre, where the subject usually is."""
     from PIL import Image, ImageFilter, ImageStat
 
     with Image.open(path) as im:
         im = im.convert("RGB")
         im.thumbnail((320, 320))
-        gray = im.convert("L")
-        sharp = ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).mean[0]
+        w, h = im.size
+        centre = im.crop((int(w * 0.15), int(h * 0.15), int(w * 0.85), int(h * 0.85)))
+        gray = centre.convert("L")
+        smooth = gray.filter(ImageFilter.GaussianBlur(2))           # kills grain/noise
+        structure = ImageStat.Stat(smooth.filter(ImageFilter.FIND_EDGES)).mean[0]
         stat = ImageStat.Stat(gray)
         contrast, bright = stat.stddev[0], stat.mean[0]
-        r, g, b = (ImageStat.Stat(c).mean[0] for c in im.split())
+        r, g, b = (ImageStat.Stat(c).mean[0] for c in centre.split())
         colour = abs(r - g) + abs(g - b)
-    exposure = 1.0 - min(1.0, abs(bright - 115) / 115)   # punish black/blown-out frames
-    return (sharp * 1.5 + contrast + colour * 0.6) * (0.4 + exposure)
+        # share of mid-tones: frames that are mostly black or blown-out white score low
+        hist = gray.histogram()
+        mid = sum(hist[40:216]) / max(1, sum(hist))
+    exposure = 1.0 - min(1.0, abs(bright - 120) / 120)
+    return (structure * 4 + contrast + colour * 0.5) * (0.3 + exposure) * (0.4 + mid)
 
 
 def _rich_text(draw, xy, words: list[tuple[str, tuple]], font, stroke: int, shadow: int) -> None:
@@ -297,7 +305,16 @@ def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
     W, H = size
     config.CLIPS_DIR.mkdir(parents=True, exist_ok=True)
     cands = _thumb_candidates(manifest)
-    best = max(cands, key=_thumb_score) if cands else None
+    best = None
+    if cands:
+        from scripts.vision import pick_frame
+
+        idx = pick_frame(cands, "thumbnail", script.get("title", ""), script.get("hook", ""))
+        if idx is not None:
+            best = cands[idx]
+        else:  # fallback: local score; earlier clips (the hook) get a small bonus
+            order = {c: i for i, c in enumerate(cands)}
+            best = max(cands, key=lambda c: _thumb_score(c) * (1.25 - 0.25 * order[c] / max(1, len(cands))))
     base = Image.open(best).convert("RGB") if best else Image.new("RGB", size, (60, 48, 36))
     centering = (0.62, 0.4) if fmt == "long" else (0.5, 0.42)  # long: subject right of text
     base = ImageOps.fit(base, size, Image.LANCZOS, centering=centering)
@@ -414,7 +431,7 @@ def render(fmt: str | None = None) -> Path:
 
     slots = segment_slots(script)
     assets = manifest["assets"]
-    T = config.CROSSFADE
+    T = spec.get("crossfade", config.CROSSFADE)
     motions = MOTIONS[fmt]
     shot_paths: list[Path] = []
     shot_durs: list[float] = []
@@ -448,7 +465,7 @@ def render(fmt: str | None = None) -> Path:
             log.info("Shot %d (%s, %.1fs)%s", k + 1, a["kind"], dur, " [last]" if is_last else "")
             k += 1
 
-    joined, joined_dur = xfade_join(shot_paths, shot_durs, config.CLIPS_DIR / "joined.mp4", "join")
+    joined, joined_dur = xfade_join(shot_paths, shot_durs, config.CLIPS_DIR / "joined.mp4", "join", T)
     total = min(joined_dur, timing["total"] + config.OUTRO_PAD)
     config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     final_mux(joined, total, config.FINAL_VIDEO, fmt)

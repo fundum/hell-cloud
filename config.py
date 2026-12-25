@@ -131,9 +131,10 @@ FORMATS = {
     "short": {
         "width": 1080,
         "height": 1920,
-        "words": (115, 140),          # ~45-55 s of narration
-        "segments": (5, 7),
-        "shot_max": 4.5,              # seconds per visual before cutting
+        "words": (90, 110),           # ~35-42 s: higher completion and replay rate
+        "segments": (4, 6),
+        "shot_max": 4.0,              # seconds per visual before cutting (long enough to watch)
+        "crossfade": 0.4,             # snappier transitions for Shorts
         "fg_overscan": 1.45,          # fit-in-frame scale for mismatched aspect
         "caption_font_size": 82,
         "caption_outline": 6,
@@ -160,6 +161,7 @@ FORMATS = {
         "words": (1300, 1550),        # ~9-10 min: three chapters, mid-roll eligible (8+ min)
         "segments": (15, 20),
         "shot_max": 7.0,
+        "crossfade": 0.6,
         "fg_overscan": 1.0,
         "caption_font_size": 54,
         "caption_outline": 3,

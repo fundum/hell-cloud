@@ -20,6 +20,8 @@ All four upload straight away and YouTube publishes each one at its time, so not
 
 That's 4 uploads a day. Each upload costs about 1,650 units of the YouTube API's default free quota of 10,000 units a day.
 
+**Built for Shorts retention:** each Short opens on the most striking clip (chosen by Gemini vision) with the surprising fact in the first sentence, runs about 35–42 seconds with roughly 4-second shots, and ends on a line that flows back into the first, so replays feel seamless. When a well-documented story happened on today's date, Gemini may pick it as an "on this day" story.
+
 **Moving footage comes first.** Each shot tries to get a real archival film clip (Internet Archive / Prelinger, NASA, Wikimedia Commons) before it falls back to a still photo. It tries every search phrase in the story, then reuses spare cuts from clips it already found; a still photo with Ken Burns motion is the last resort. It pulls 24 seconds from each film, so one clip can supply up to 6 different cuts. A photo appears only when no clip found for the story has any unused footage left.
 
 | Step | Tool | Output |
@@ -28,7 +30,7 @@ That's 4 uploads a day. Each upload costs about 1,650 units of the YouTube API's
 | 2. Voiceover + word-timed captions | `edge-tts` (Andrew Multilingual, falls back to Ryan GB), rate +5%, pitch -2Hz | `temp/voice.mp3`, `temp/captions.ass` |
 | 3. Archival media (licence-checked, film first) | Internet Archive, Wikimedia Commons, NASA Images, Library of Congress | `temp/media/`, `output/credits.txt` |
 | 4. Render | FFmpeg: Ken Burns, crossfades, grain + vignette, captions, loudnorm, ambient bed at -24 dB | `output/final.mp4`, `output/thumbnail.jpg` |
-| 4b. Thumbnail | Pillow: picks the sharpest, most striking frame from the opening clips, applies a punchy grade, adds bold Montserrat text with a yellow keyword and an amber year badge (Shorts use the white header box) | `output/thumbnail.jpg` |
+| 4b. Thumbnail | Gemini vision picks the most click-worthy, on-topic frame from the opening clips (local image scoring is the fallback). Pillow applies a punchy grade, adds bold Montserrat text with a yellow keyword and an amber year badge (Shorts use the white header box) | `output/thumbnail.jpg` |
 | 5. Upload | YouTube Data API v3 (default `public`) | video ID, logged in `state/history.json` |
 
 ## Channel concept
