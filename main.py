@@ -46,9 +46,15 @@ def chapter_lines(script: dict) -> list[str]:
     for seg, t in zip(script["narration_segments"], timing.get("segments", [])):
         if seg.get("chapter"):
             marks.append((0.0 if not marks else t["start"], seg["chapter"]))
+    segs = timing.get("segments", [])
+    if len(marks) < 3 and len(segs) >= 8:  # fallback: evenly spaced chapters
+        n = 4
+        marks = [(segs[round(k * (len(segs) - 1) / n)]["start"], "Intro" if k == 0 else f"Part {k}")
+                 for k in range(n)]
     if len(marks) < 3:
         return []
     marks[0] = (0.0, marks[0][1])
+    marks = [m for i, m in enumerate(marks) if i == 0 or m[0] - marks[i - 1][0] >= 10]  # YouTube: >=10 s
     return [f"{int(s // 60)}:{int(s % 60):02d} {name}" for s, name in marks]
 
 

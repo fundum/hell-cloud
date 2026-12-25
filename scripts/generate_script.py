@@ -406,6 +406,8 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
             if stories:
                 script["theme"] = "compilation"
                 script["source_topics"] = [s.get("topic_key") for s in stories]
+            if stories and sum(1 for g in script["narration_segments"] if g.get("chapter")) < 3:
+                raise ValueError("long video needs a 'chapter' marker on the first segment of each chapter")
             dup = None if stories else is_duplicate(script, history)
             if dup:
                 raise ValueError(f"duplicate: {dup}")
