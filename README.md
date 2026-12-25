@@ -13,7 +13,7 @@ That's 4 uploads a day. Each upload costs about 1,650 units of the YouTube API's
 
 | Step | Tool | Output |
 |---|---|---|
-| 1. Topic + original script | Google Gemini (`gemini-2.5-flash`, falls back to other Flash models) | `temp/script.json` |
+| 1. Topic + original script | Google Gemini (`gemini-3.8-flash`, falls back to 3.7 Flash, 3.5 Flash, 3.5 Flash-Lite, then auto-discovers) | `temp/script.json` |
 | 2. Voiceover + word-timed captions | `edge-tts` (Andrew Multilingual, falls back to Ryan GB), rate +5%, pitch -2Hz | `temp/voice.mp3`, `temp/captions.ass` |
 | 3. Archival media (licence-checked, film first) | Internet Archive, Wikimedia Commons, NASA Images, Library of Congress | `temp/media/`, `output/credits.txt` |
 | 4. Render | FFmpeg: Ken Burns, crossfades, grain + vignette, captions, loudnorm, ambient bed at -24 dB | `output/final.mp4`, `output/thumbnail.jpg` |
@@ -151,7 +151,7 @@ Everything is in `config.py`. These environment variables override the most comm
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GEMINI_MODEL` | `gemini-2.5-flash` | primary model (fallbacks are in config) |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | primary model (fallbacks are in config; retired models are skipped automatically) |
 | `TTS_VOICE` | `en-US-AndrewMultilingualNeural` | narrator (`en-GB-RyanNeural` is the fallback) |
 | `YOUTUBE_PRIVACY` | `private` | default privacy status |
 | `ALLOW_CC_BY_SA` | `false` | also accept CC BY-SA media |
