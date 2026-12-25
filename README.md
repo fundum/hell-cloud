@@ -7,7 +7,16 @@ A zero-cost pipeline that writes, narrates, assembles and uploads 20th-century a
 1. Three **Shorts** (1080x1920), one per theme, each telling its own story.
 2. One **long-form video** (1920x1080, about 9–10 minutes) that tells those same three stories in depth, one chapter each, with YouTube chapter timestamps in the description.
 
-The videos go public **2 hours apart**: the first Short as soon as it uploads, then the second, third and the long video at +2, +4 and +6 hours. They're uploaded straight away and scheduled with YouTube's own publish time, so nothing has to wait on GitHub. Change the gap with `PUBLISH_GAP_HOURS`, or with the `publish_gap` option when you start a run by hand (0 = all at once).
+Each video goes public at a **peak viewing hour**, covering India's evening and the US daytime/evening:
+
+| Video | IST | US Eastern |
+|---|---|---|
+| Short 1 | 7:00 PM | 8:30 AM |
+| Short 2 | 9:30 PM | 11:00 AM |
+| Long video | 12:30 AM | 2:00 PM |
+| Short 3 | 4:30 AM | 6:00 PM |
+
+All four upload straight away and YouTube publishes each one at its time, so nothing waits on GitHub. If a run is late and a slot has already passed, that video goes public immediately. Edit `PEAK_SLOTS` in `config.py` to change the times. When you start a run by hand, `publish_schedule` takes `peak`, a number of hours between videos, or `0` for everything at once.
 
 That's 4 uploads a day. Each upload costs about 1,650 units of the YouTube API's default free quota of 10,000 units a day.
 
@@ -165,7 +174,7 @@ Everything is in `config.py`. These environment variables override the most comm
 | `GEMINI_MODEL` | `gemini-3.8-flash` | primary model (fallbacks are in config; retired models are skipped automatically) |
 | `TTS_VOICE` | `en-US-AndrewMultilingualNeural` | narrator (`en-GB-RyanNeural` is the fallback) |
 | `YOUTUBE_PRIVACY` | `public` | default privacy status |
-| `PUBLISH_GAP_HOURS` | `2` | daily batch: hours between videos going public |
+| `PUBLISH_SCHEDULE` | `peak` | daily batch: `peak` slots, hours between videos, or `0` |
 | `ALLOW_CC_BY_SA` | `false` | also accept CC BY-SA media |
 | `MAX_VIDEOS_SHORT` / `MAX_VIDEOS_LONG` | `16` / `50` | most film clips downloaded per video |
 | `ARCHIVE_OPEN_VIDEO_SEARCH` | `false` | also take videos from uncurated Internet Archive uploads (riskier) |

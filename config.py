@@ -324,8 +324,18 @@ FONT_CANDIDATES_BOLD = [
 # YouTube
 # ---------------------------------------------------------------------------
 YOUTUBE_PRIVACY = os.getenv("YOUTUBE_PRIVACY", "public")
-# Daily batch: videos go public this many hours apart (YouTube scheduled publishing).
-PUBLISH_GAP_HOURS = float(os.getenv("PUBLISH_GAP_HOURS", "2"))
+# Daily batch publishing (YouTube scheduled publishing).
+# "peak" = fixed peak-hour slots below; a number = that many hours between videos;
+# "0" = everything public as soon as it uploads.
+PUBLISH_SCHEDULE = os.getenv("PUBLISH_SCHEDULE", "peak")
+PEAK_TIMEZONE_OFFSET_HOURS = 5.5   # slots are written in IST (UTC+5:30)
+# Hours after midnight (IST) of the run day; >24 means the next day.
+PEAK_SLOTS = {
+    "short_1": 19.0,   # 7:00 PM IST  - India evening peak / 8:30 AM US Eastern
+    "short_2": 21.5,   # 9:30 PM IST  - India prime time / 11:00 AM US Eastern
+    "long":    24.5,   # 12:30 AM IST - 2:00 PM US Eastern weekday peak for long videos
+    "short_3": 28.5,   # 4:30 AM IST  - 6:00 PM US Eastern evening peak
+}
 YOUTUBE_CATEGORY_ID = "27"         # Education
 YOUTUBE_SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
