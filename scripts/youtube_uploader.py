@@ -171,6 +171,36 @@ def upload(video: Path, title: str, description: str, tags: list[str],
     return video_id
 
 
+def link_full_video(short_ids: list[str], long_id: str) -> list[str]:
+    """Put 'Watch the full story' + the long video's link at the top of each Short's
+    description (the Shorts are uploaded before the long video exists)."""
+    from googleapiclient.discovery import build
+    from googleapiclient.errors import HttpError
+
+    yt = build("youtube", "v3", credentials=load_credentials(), cache_discovery=False)
+    line = f"▶ Watch the full story: https://youtu.be/{long_id}"
+    done = []
+    for vid in short_ids:
+        try:
+            items = yt.videos().list(part="snippet", id=vid).execute().get("items", [])
+            if not items:
+                continue
+            snip = items[0]["snippet"]
+            desc = snip.get("description", "")
+            if long_id in desc:
+                continue
+            snip["description"] = clean_text(f"{line}\n\n{desc}", 4900)
+            body = {"id": vid, "snippet": {k: snip[k] for k in
+                    ("title", "description", "categoryId", "tags", "defaultLanguage",
+                     "defaultAudioLanguage") if k in snip}}
+            yt.videos().update(part="snippet", body=body).execute()
+            log.info("Linked full video in Short %s", vid)
+            done.append(vid)
+        except HttpError as exc:  # e.g. a token without the edit permission
+            log.warning("Could not update description of %s: %s", vid, str(exc)[:200])
+    return done
+
+
 def make_public(video_ids: list[str] | None = None, since_hours: float = 24) -> list[str]:
     """Switch videos to public: the given IDs, or this channel's private uploads
     from the last `since_hours` hours. Needs the youtube.force-ssl scope."""
@@ -211,9 +241,14 @@ def main() -> None:
     ap.add_argument("--login-hint", help="Gmail address to preselect in the Google sign-in page")
     ap.add_argument("--whoami", action="store_true", help="show which channel the token uploads to")
     ap.add_argument("--privacy", choices=["private", "unlisted", "public"], default=None)
+    ap.add_argument("--link-full", nargs="+", metavar="ID",
+                    help="LONG_ID SHORT_ID [SHORT_ID ...]: add the long video's link to the Shorts")
     ap.add_argument("--make-public", nargs="*", metavar="VIDEO_ID",
                     help="make these videos public (no IDs: private uploads from the last 24 h)")
     args = ap.parse_args()
+    if args.link_full:
+        link_full_video(args.link_full[1:], args.link_full[0])
+        return
     if args.make_public is not None:
         make_public(args.make_public or None)
         return

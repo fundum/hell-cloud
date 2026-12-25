@@ -18,6 +18,8 @@ Each video goes public at a **peak viewing hour**, covering India's evening and 
 
 All four upload straight away and YouTube publishes each one at its time, so nothing waits on GitHub. If a run is late and a slot has already passed, that video goes public immediately. Edit `PEAK_SLOTS` in `config.py` to change the times. When you start a run by hand, `publish_schedule` takes `peak`, a number of hours between videos, or `0` for everything at once.
 
+**Cross-links:** once the long video uploads, each Short's description gets "▶ Watch the full story: <link>" added at the top, and the long video's description lists that day's 3 Shorts. To add the link by hand: `python scripts\youtube_uploader.py --link-full LONG_ID SHORT_ID SHORT_ID SHORT_ID`.
+
 That's 4 uploads a day. Each upload costs about 1,650 units of the YouTube API's default free quota of 10,000 units a day.
 
 **Built for Shorts retention:** each Short opens on the most striking clip (chosen by Gemini vision) with the surprising fact in the first sentence, runs about 35–42 seconds with roughly 4-second shots, and ends on a line that flows back into the first, so replays feel seamless. When a well-documented story happened on today's date, Gemini may pick it as an "on this day" story.

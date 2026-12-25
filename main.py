@@ -52,15 +52,20 @@ def chapter_lines(script: dict) -> list[str]:
     return [f"{int(s // 60)}:{int(s % 60):02d} {name}" for s, name in marks]
 
 
-def build_description(script: dict, credit_lines: list[str], fmt: str) -> str:
+def build_description(script: dict, credit_lines: list[str], fmt: str,
+                      related_shorts: list[dict] | None = None) -> str:
     tags = [t for t in script.get("tags", [])][:5]
     hashtags = " ".join("#" + "".join(w.capitalize() for w in t.split()) for t in tags if t)
     if fmt == "short":
         hashtags = "#Shorts " + hashtags
     chapters = chapter_lines(script) if fmt == "long" else []
+    shorts = [s for s in (related_shorts or []) if s.get("video_id")]
+    shorts_block = ("Today's Shorts:\n" + "\n".join(
+        f"▶ {s['title']}: https://youtube.com/shorts/{s['video_id']}" for s in shorts)) if shorts else ""
     head = [
         script["description"].strip(),
         "Chapters:\n" + "\n".join(chapters) if chapters else "",
+        shorts_block,
         hashtags.strip(),
         f"{config.CHANNEL_NAME} - real 20th-century archives, original storytelling.",
         "Narration is an original script voiced with a synthetic (text-to-speech) voice.",
@@ -137,7 +142,7 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
     credits = fetch_archive.credit_lines(manifest["assets"])
     meta = {
         "title": script["title"],
-        "description": build_description(script, credits, fmt),
+        "description": build_description(script, credits, fmt, stories if fmt == "long" else None),
         "tags": script.get("tags", []) + [config.CHANNEL_NAME, "archival footage", "20th century history"],
         "format": fmt,
         "year": script.get("year"),
@@ -220,7 +225,12 @@ def run_daily(args: argparse.Namespace) -> int:
             stories = None
         else:
             stories = done or None  # with no Shorts, Gemini picks the stories itself
-        run(args, "long", None, stories, publish_at=slot("long", max(slot_index, 3)))
+        long_script = run(args, "long", None, stories, publish_at=slot("long", max(slot_index, 3)))
+        short_ids = [s["video_id"] for s in done if s.get("video_id")]
+        if long_script.get("video_id") and short_ids:
+            from scripts import youtube_uploader
+
+            youtube_uploader.link_full_video(short_ids, long_script["video_id"])
         archive_outputs("long_compilation")
     except Exception as exc:
         failures += 1
