@@ -1,7 +1,11 @@
 name: Daily archive video
 
-# Triggered manually or by cron-job.org via the GitHub REST API (see README).
+# Runs every day at 5:00 PM IST (11:30 UTC); can also be started by hand or by
+# cron-job.org via the GitHub REST API (see README). Scheduled runs use the input
+# defaults below: daily batch (3 Shorts + 1 long), public, real upload.
 on:
+  schedule:
+    - cron: "30 11 * * *"
   workflow_dispatch:
     inputs:
       mode:

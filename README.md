@@ -134,7 +134,13 @@ Get-Content token.json -Raw | gh secret set YOUTUBE_TOKEN_JSON --repo fundum/hel
 
 To run it by hand, go to **Actions → Daily archive video → Run workflow**. Mode `daily` makes 3 Shorts + 1 long video; mode `single` makes one video in the format you choose. You also pick the privacy status and whether it's a dry run. If one Short fails, the others still go out. A full daily batch takes about 30–60 minutes on GitHub's free runners. After each successful run the workflow uploads `output/` as an artifact and commits `state/history.json` back to the repo.
 
-### Daily trigger with cron-job.org
+### Daily schedule
+
+The workflow starts automatically **every day at 5:00 PM IST (11:30 UTC)**, using GitHub's built-in schedule, and the videos go live roughly 1.5 hours later. GitHub can start scheduled runs 5–30 minutes late when it's busy. To change the time, edit the `cron:` line in `.github/workflows/daily_archive_video.yml`; the time is in UTC, so subtract 5:30 from IST.
+
+### Optional: exact timing with cron-job.org
+
+If you'd rather start runs on the exact minute, remove the `schedule:` block and use cron-job.org instead:
 
 1. Create a fine-grained GitHub token limited to this repo, with the permission **Actions: Read and write**.
 2. On cron-job.org, create a job with these settings:
