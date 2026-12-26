@@ -7,3 +7,5 @@ google-auth>=2.29.0
 google-auth-oauthlib>=1.2.0
 google-auth-httplib2>=0.2.0
 python-dotenv>=1.0.0
+opencv-contrib-python-headless>=4.8,<5   # 5.x dropped the TensorFlow model importer used for FSRCNN
+rembg[cpu]>=2.0.60               # person cut-out for magazine thumbnails

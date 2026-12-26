@@ -65,7 +65,8 @@ def pick_frame(paths: list[Path], purpose: str, title: str, hook: str = "") -> i
             parts += [f"Frame {i}:", types.Part.from_bytes(data=_preview(p), mime_type="image/jpeg")]
         except Exception:
             parts += [f"Frame {i}: (unreadable)"]
-    client = genai.Client(api_key=config.GEMINI_API_KEY)
+    client = genai.Client(api_key=config.GEMINI_API_KEY,
+                          http_options=types.HttpOptions(timeout=config.VISION_TIMEOUT_MS))
     first = generate_script._WORKING_MODEL or config.GEMINI_MODEL
     models = [first] + [m for m in [config.GEMINI_MODEL] + config.GEMINI_FALLBACK_MODELS if m != first]
     for model in models:
@@ -83,4 +84,54 @@ def pick_frame(paths: list[Path], purpose: str, title: str, hook: str = "") -> i
                 return order[pick]
         except Exception as exc:
             log.warning("Vision pick with %s failed: %s", model, str(exc)[:150])
+    return None
+
+
+def find_focus(path: Path, title: str, focus: str = "",
+               face: bool = False) -> tuple[float, float, float, float] | None:
+    """Bounding box (x0, y0, x1, y1, as 0-1 fractions) of the most intriguing object in the
+    frame, for the red thumbnail circle; None when unsure or the box is implausible."""
+    if not config.GEMINI_API_KEY:
+        return None
+    try:
+        from google import genai
+        from google.genai import types
+
+        from scripts import generate_script
+    except ImportError:
+        return None
+    want = f'the {focus.removeprefix("the ").strip()}' if focus else "the most intriguing object or person"
+    if face:
+        want = (f"the clearest, most expressive human FACE ({want} if visible), tightly boxed from "
+                "forehead to chin")
+    prompt = (f'Story: "{title}".\nIn this archival frame, find {want}: the single thing a viewer '
+              "would look at and wonder about. If it is not clearly visible, choose the most "
+              "intriguing clearly visible subject instead (a face, a person, a machine, an animal).\n"
+              'Reply with ONLY JSON: {"box_2d": [ymin, xmin, ymax, xmax], "label": "<2-4 words>"} '
+              "with coordinates normalised to 0-1000. Reply {} if nothing is clear.")
+    client = genai.Client(api_key=config.GEMINI_API_KEY,
+                          http_options=types.HttpOptions(timeout=config.VISION_TIMEOUT_MS))
+    first = generate_script._WORKING_MODEL or config.GEMINI_MODEL
+    models = [first] + [m for m in [config.GEMINI_MODEL] + config.GEMINI_FALLBACK_MODELS if m != first]
+    for model in models:
+        try:
+            resp = client.models.generate_content(
+                model=model,
+                contents=[prompt, types.Part.from_bytes(data=_preview(path), mime_type="image/jpeg")],
+                config=types.GenerateContentConfig(temperature=0.1, max_output_tokens=512),
+            )
+            m = re.search(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", resp.text or "")
+            if not m:
+                log.info("Gemini (%s) found no clear focus object", model)
+                return None
+            y0, x0, y1, x1 = (int(v) / 1000 for v in m.groups())
+            w, h = x1 - x0, y1 - y0
+            if not (0.03 <= w <= 0.8 and 0.03 <= h <= 0.9) or w * h > 0.45:
+                log.info("Focus box rejected as implausible: %s", m.group(0))
+                return None
+            label = re.search(r'"label"\s*:\s*"([^"]+)"', resp.text or "")
+            log.info("Gemini (%s) focus: %s %s", model, label.group(1) if label else "", m.group(0))
+            return (x0, y0, x1, y1)
+        except Exception as exc:
+            log.warning("Focus search with %s failed: %s", model, str(exc)[:150])
     return None

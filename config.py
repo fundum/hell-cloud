@@ -339,6 +339,19 @@ THUMB_LONG_SIZE = (1280, 720)
 THUMB_SHORT_SIZE = (1080, 1920)
 THUMB_MAX_BYTES = 2 * 1024 * 1024  # YouTube limit
 THUMB_BADGE_RGB = (255, 200, 60)
+THUMB_RED_RGB = (235, 30, 35)
+THUMB_STYLES = ("curiosity", "face", "editorial", "magazine")   # Gemini picks one per story
+CUTOUT_MODEL = "u2net_human_seg"   # rembg model for the magazine pop-out (cached in ~/.u2net)
+MAGAZINE_ACCENTS = {               # accent box colour per theme
+    "voices_everyday_life": (32, 92, 62),     # forest green
+    "lost_nature_missions": (28, 70, 110),    # deep blue
+    "wait_that_was_real": (170, 30, 32),      # deep red
+}
+THUMB_ZOOM_HEADROOM = 1.6          # upscale frames enough for a 1.6x focus zoom to stay sharp
+SR_MODEL_FILE = ASSETS_DIR / "models" / "FSRCNN_x4.pb"
+SERIF_FONT_FILE = ASSETS_DIR / "fonts" / "PlayfairDisplay-Variable.ttf"
+VISION_TIMEOUT_MS = 60_000          # cap each Gemini vision call (overloaded models can hang)
+THUMB_FOCUS_CIRCLE = os.getenv("THUMB_FOCUS_CIRCLE", "true").lower() == "true"  # red ring on the subject
 
 FONT_CANDIDATES_BOLD = [
     str(ASSETS_DIR / "fonts" / "Montserrat-ExtraBold.ttf"),

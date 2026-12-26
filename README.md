@@ -37,7 +37,7 @@ That's 2 uploads a day, about 3,500 units of the YouTube API's default free quot
 | 2. Voiceover + word-timed captions | `edge-tts` (Andrew Multilingual, falls back to Ryan GB), rate +5%, pitch -2Hz | `temp/voice.mp3`, `temp/captions.ass` |
 | 3. Archival media (licence-checked, film first) | Internet Archive, Wikimedia Commons, NASA Images, Library of Congress | `temp/media/`, `output/credits.txt` |
 | 4. Render | FFmpeg: Ken Burns, crossfades, grain + vignette, captions, loudnorm, ambient bed at -24 dB | `output/final.mp4`, `output/thumbnail.jpg` |
-| 4b. Thumbnail | Gemini vision picks the most click-worthy, on-topic frame from the opening clips (local image scoring is the fallback). Pillow applies a punchy grade, adds bold Montserrat text with a yellow keyword and an amber year badge (Shorts use the white header box) | `output/thumbnail.jpg` |
+| 4b. Thumbnail | Gemini vision picks the most click-worthy, on-topic frame (local image scoring is the fallback) and locates the intriguing object. The frame is cleaned up and AI-upscaled to HD (OpenCV FSRCNN, `scripts/enhance.py`). Gemini picks a style per story: **curiosity** (giant words, yellow keyword, red circle + arrow on the object), **face** (tight close-up of a real face) **editorial** (vintage photo print on paper, serif headline) or **magazine** (masthead word at the top, the person cut out and popping out of a coloured box, for stories about one person; falls back to a framed photo when the cut-out isn't clean). Shorts use the white header box | `output/thumbnail.jpg` |
 | 5. Upload | YouTube Data API v3 (default `public`) | video ID, logged in `state/history.json` |
 
 ## Channel concept
@@ -134,7 +134,7 @@ python scripts\youtube_uploader.py --privacy private
 5. To check later which channel the token uploads to, run `python scripts\youtube_uploader.py --whoami`.
 6. To make recent private uploads public, run `python scripts\youtube_uploader.py --make-public`. This changes the last 24 hours of private uploads, or you can pass specific video IDs. It needs a token created after the `youtube.force-ssl` permission was added, so if it's refused, run step 4 again.
 
-Custom thumbnails need a verified channel (<https://www.youtube.com/verify>). If the channel isn't verified, the upload still works and only the thumbnail step logs a warning.
+Custom thumbnails need a verified channel (<https://www.youtube.com/verify>). If the channel isn't verified, the upload still works and only the thumbnail step logs a warning. To set or replace a thumbnail later: `python scripts\youtube_uploader.py --set-thumbnail VIDEO_ID path\to\thumbnail.jpg`.
 
 ## GitHub Actions
 
@@ -181,6 +181,7 @@ Everything is in `config.py`. These environment variables override the most comm
 | `YOUTUBE_PRIVACY` | `public` | default privacy status |
 | `PUBLISH_SCHEDULE` | `peak` | daily batch: `peak` slots, hours between videos, or `0` |
 | `DAILY_PLAN` | `focused` | daily batch: `focused` (1 Short + full-story long) or `variety` (3 Shorts + 1 long) |
+| `THUMB_FOCUS_CIRCLE` | `true` | red circle (and arrow) on the thumbnail's intriguing object |
 | `ALLOW_CC_BY_SA` | `false` | also accept CC BY-SA media |
 | `MAX_VIDEOS_SHORT` / `MAX_VIDEOS_LONG` | `16` / `50` | most film clips downloaded per video |
 | `ARCHIVE_OPEN_VIDEO_SEARCH` | `false` | also take videos from uncurated Internet Archive uploads (riskier) |

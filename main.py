@@ -29,7 +29,7 @@ def environment_check() -> bool:
     except RuntimeError as exc:
         log.error("%s", exc)
         ok = False
-    for mod in ("google.genai", "edge_tts", "requests", "PIL", "googleapiclient", "google_auth_oauthlib"):
+    for mod in ("google.genai", "edge_tts", "requests", "PIL", "googleapiclient", "google_auth_oauthlib", "cv2", "rembg"):
         try:
             importlib.import_module(mod)
             log.info("Python package OK: %s", mod)

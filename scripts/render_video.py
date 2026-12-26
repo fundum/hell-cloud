@@ -235,9 +235,9 @@ def _thumb_candidates(manifest: dict, limit_assets: int = 6) -> list[Path]:
             continue
         dur = probe_duration(src) or 8
         for k, frac in enumerate((0.2, 0.45, 0.7)):
-            frame = config.CLIPS_DIR / f"thumbcand_{n}_{k}.jpg"
+            frame = config.CLIPS_DIR / f"thumbcand_{n}_{k}.png"   # lossless: upscaled later
             try:
-                run_ffmpeg(["-ss", f"{dur * frac:.2f}", "-i", src, "-frames:v", "1", "-q:v", "2", frame])
+                run_ffmpeg(["-ss", f"{dur * frac:.2f}", "-i", src, "-frames:v", "1", frame])
                 out.append(frame)
             except RuntimeError:
                 pass
@@ -298,6 +298,74 @@ def _layout_words(draw, text: str, font, max_w: int) -> list[list[tuple[str, boo
     return lines
 
 
+def _fit_focus(img, size: tuple[int, int], focus, target: tuple[float, float], span: float):
+    """Crop/scale `img` to `size` so the focus box centre lands at `target` (fractions) and
+    the box spans about `span` of the output width (zooming in at most 2x). Returns the
+    image and the focus box in output pixels (or None)."""
+    from PIL import Image
+
+    W, H = size
+    w, h = img.size
+    scale = max(W / w, H / h)                     # "cover"
+    if focus:
+        fw = (focus[2] - focus[0]) * w * scale
+        if fw > 0:
+            scale *= min(2.0, max(1.0, span * W / fw))
+        cx = (focus[0] + focus[2]) / 2 * w * scale
+        cy = (focus[1] + focus[3]) / 2 * h * scale
+    else:
+        cx, cy = w * scale / 2, h * scale * 0.42
+    sw, sh = int(round(w * scale)), int(round(h * scale))
+    left = int(min(max(cx - target[0] * W, 0), sw - W))
+    top = int(min(max(cy - target[1] * H, 0), sh - H))
+    out = img.resize((sw, sh), Image.LANCZOS).crop((left, top, left + W, top + H))
+    box = None
+    if focus:
+        box = (focus[0] * sw - left, focus[1] * sh - top, focus[2] * sw - left, focus[3] * sh - top)
+    return out, box
+
+
+def _red_circle(d, box, W: int, H: int, width: int) -> tuple[float, float, float]:
+    """Hand-drawn style red ring around `box` (black edge for contrast). Returns centre + radius."""
+    x0, y0, x1, y1 = box
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    r = max(x1 - x0, y1 - y0) / 2 * 1.25 + width
+    r = min(r, min(W, H) * 0.42)
+    for extra, colour in ((width // 2 + 3, (0, 0, 0)), (0, config.THUMB_RED_RGB)):
+        d.ellipse([cx - r - extra / 2, cy - r - extra / 2, cx + r + extra / 2, cy + r + extra / 2],
+                  outline=colour, width=width + extra)
+    return cx, cy, r
+
+
+def _arrow(d, start: tuple[float, float], end: tuple[float, float], width: int) -> None:
+    """Thick red arrow from start to end (black outline)."""
+    import math
+
+    (x0, y0), (x1, y1) = start, end
+    ang = math.atan2(y1 - y0, x1 - x0)
+    head = width * 2.6
+    bx, by = x1 - head * math.cos(ang), y1 - head * math.sin(ang)
+    left = (bx + head * 0.75 * math.cos(ang + math.pi / 2), by + head * 0.75 * math.sin(ang + math.pi / 2))
+    right = (bx + head * 0.75 * math.cos(ang - math.pi / 2), by + head * 0.75 * math.sin(ang - math.pi / 2))
+    for extra, colour in ((6, (0, 0, 0)), (0, config.THUMB_RED_RGB)):
+        d.line([(x0, y0), (bx, by)], fill=colour, width=width + extra)
+        d.polygon([(x1 + extra * math.cos(ang), y1 + extra * math.sin(ang)), left, right], fill=colour,
+                  outline=(0, 0, 0) if extra else None)
+
+
+def _brand_tag(d, W: int, H: int, size: int) -> None:
+    """Small 'BACK TO THE 1900s' tag in the top-right corner (the duration stamp sits bottom-right)."""
+    font = _font(size)
+    text = config.CHANNEL_NAME.upper()
+    bx = d.textbbox((0, 0), text, font=font)
+    pad = int(size * 0.45)
+    w, h = bx[2] - bx[0] + 2 * pad, bx[3] - bx[1] + 2 * pad
+    x1, y0 = W - int(W * 0.025), int(H * 0.04)
+    d.rounded_rectangle([x1 - w, y0, x1, y0 + h], radius=pad, fill=(18, 14, 10), outline=config.THUMB_BADGE_RGB,
+                        width=max(2, size // 9))
+    d.text((x1 - w + pad - bx[0], y0 + pad - bx[1]), text, font=font, fill=config.THUMB_BADGE_RGB)
+
+
 def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
     from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
@@ -315,16 +383,41 @@ def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
         else:  # fallback: local score; earlier clips (the hook) get a small bonus
             order = {c: i for i, c in enumerate(cands)}
             best = max(cands, key=lambda c: _thumb_score(c) * (1.25 - 0.25 * order[c] / max(1, len(cands))))
-    base = Image.open(best).convert("RGB") if best else Image.new("RGB", size, (60, 48, 36))
-    centering = (0.62, 0.4) if fmt == "long" else (0.5, 0.42)  # long: subject right of text
-    base = ImageOps.fit(base, size, Image.LANCZOS, centering=centering)
-    # punchy grade: auto-contrast, a little more colour, warm archival tint, sharpen
+    style = script.get("thumbnail_style") if script.get("thumbnail_style") in config.THUMB_STYLES else "curiosity"
+    focus = None
+    if best and (config.THUMB_FOCUS_CIRCLE or style == "face"):
+        from scripts.vision import find_focus
+
+        focus = find_focus(best, script.get("title", ""), script.get("thumbnail_focus", ""),
+                           face=style in ("face", "magazine"))
+    if best:
+        from scripts.enhance import hd_frame
+
+        src = hd_frame(best, size)
+    else:
+        src = Image.new("RGB", size, (60, 48, 36))
+    log.info("Thumbnail style: %s", style)
+    if fmt == "long" and style == "editorial":
+        return _save_thumb(_layout_editorial(src, focus, script, size), out, best, False)
+    if fmt == "long" and style == "magazine":
+        return _save_thumb(_layout_magazine(src, focus, script, size), out, best, False)
+    if style == "magazine":  # Shorts: the header-box design with a face close-up
+        style = "face"
+    if fmt == "long":  # subject on the right, text column on the left
+        base, box = _fit_focus(src, size, focus, (0.70, 0.48) if style == "face" else (0.72, 0.52),
+                               0.42 if style == "face" else 0.26)
+    else:
+        base, box = _fit_focus(src, size, focus, (0.5, 0.58), 0.6 if style == "face" else 0.5)
+    if not config.THUMB_FOCUS_CIRCLE or (fmt == "short" and style == "editorial"):
+        box = None  # zoomed on the subject, but no red ring
+    # punchy grade: auto-contrast, richer colour, warm archival tint, sharpen
     base = ImageOps.autocontrast(base, cutoff=1)
-    base = ImageEnhance.Contrast(base).enhance(1.18)
-    base = ImageEnhance.Color(base).enhance(1.25)
+    base = ImageEnhance.Contrast(base).enhance(1.22)
+    base = ImageEnhance.Color(base).enhance(1.35)
     warm = ImageOps.colorize(ImageOps.grayscale(base), black=(10, 6, 2), white=(255, 236, 200))
-    base = Image.blend(base, warm, 0.18)
-    base = base.filter(ImageFilter.UnsharpMask(radius=2, percent=90, threshold=3))
+    base = Image.blend(base, warm, 0.16)
+    base = ImageEnhance.Brightness(base).enhance(1.05)
+    base = base.filter(ImageFilter.UnsharpMask(radius=2, percent=110, threshold=3))
     # vignette
     vign = Image.new("L", size, 0)
     ImageDraw.Draw(vign).ellipse([-W * 0.2, -H * 0.2, W * 1.2, H * 1.2], fill=255)
@@ -341,11 +434,11 @@ def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
         fade = Image.new("L", size, 0)
         fd = ImageDraw.Draw(fade)
         for x in range(W):
-            t = max(0.0, 1 - x / (W * 0.68))
-            fd.line([(x, 0), (x, H)], fill=int(235 * t ** 1.4))
+            t = max(0.0, 1 - x / (W * 0.62))
+            fd.line([(x, 0), (x, H)], fill=int(240 * t ** 1.3))
         base = Image.composite(Image.new("RGB", size, (0, 0, 0)), base, fade)
         d = ImageDraw.Draw(base)
-        margin, max_w = int(W * 0.05), int(W * 0.6)
+        margin, max_w = int(W * 0.05), int(W * 0.5)
         fs = int(H * 0.2)
         while True:
             font = _font(fs)
@@ -356,6 +449,7 @@ def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
         line_h = int(fs * 1.05)
         block = line_h * len(lines)
         y = max(int(H * 0.30), (H - block) // 2 + int(H * 0.08))
+        text_top = y
         if year:
             yf = _font(int(H * 0.13))
             bx = d.textbbox((0, 0), year, font=yf)
@@ -365,11 +459,26 @@ def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
             d.rounded_rectangle([margin + 6, by + 6, margin + bw + 6, by + bh + 6], radius=pad, fill=(0, 0, 0))
             d.rounded_rectangle([margin, by, margin + bw, by + bh], radius=pad, fill=config.THUMB_BADGE_RGB)
             d.text((margin + pad - bx[0], by + pad - bx[1]), year, font=yf, fill=(15, 12, 8))
+        widest = 0
         for line in lines:
             _rich_text(d, (margin, y), [(w, yellow if e else white) for w, e in line], font,
                        stroke=max(4, fs // 12), shadow=max(4, fs // 14))
+            widest = max(widest, d.textlength(" ".join(w for w, _ in line), font=font))
             y += line_h
+        if box:
+            ring = max(8, int(H * 0.018))
+            cx, cy, r = _red_circle(d, box, W, H, ring)
+            sx, sy = margin + widest + int(W * 0.025), text_top + block / 2
+            import math
+            dist = math.hypot(cx - sx, cy - sy)
+            if style != "face" and dist - r > W * 0.08 and cx > sx:  # room for an arrow
+                ex = cx - (cx - sx) / dist * (r + ring * 1.5)
+                ey = cy - (cy - sy) / dist * (r + ring * 1.5)
+                _arrow(d, (sx, sy), (ex, ey), max(8, int(H * 0.02)))
+        _brand_tag(d, W, H, int(H * 0.04))
     else:
+        if box:  # ring first, so the header box stays on top
+            _red_circle(d, box, W, H, max(10, int(W * 0.018)))
         # Shorts: white header box (same look as the video) + year badge at the bottom
         margin, pad = int(W * 0.06), int(W * 0.035)
         fs = int(W * 0.105)
@@ -402,15 +511,194 @@ def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
             d.rounded_rectangle([x0, y1, x0 + bw, y1 + bh], radius=pad2, fill=config.THUMB_BADGE_RGB)
             d.text((x0 + pad2 - bx[0], y1 + pad2 - bx[1]), year, font=yf, fill=(15, 12, 8))
 
+    return _save_thumb(base, out, best, bool(box))
+
+
+def _save_thumb(img, out: Path, best: Path | None, circled: bool) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     quality = 92
     while True:
-        base.save(out, "JPEG", quality=quality, optimize=True)
+        img.save(out, "JPEG", quality=quality, optimize=True)
         if out.stat().st_size <= config.THUMB_MAX_BYTES or quality <= 50:
             break
         quality -= 8
-    log.info("Thumbnail written: %s (from %s)", out, best.name if best else "plain background")
+    log.info("Thumbnail written: %s (from %s%s)", out, best.name if best else "plain background",
+             ", focus circled" if circled else "")
     return out
+
+
+def _serif(size: int):
+    from PIL import ImageFont
+
+    try:
+        font = ImageFont.truetype(str(config.SERIF_FONT_FILE), size)
+        try:
+            font.set_variation_by_name("Black")
+        except Exception:  # noqa: BLE001 - static font file
+            pass
+        return font
+    except OSError:
+        return _font(size)
+
+
+def _paper(size: tuple[int, int], base=(246, 241, 232), edge=(228, 218, 200), seed: str = "x"):
+    """Warm off-white paper: gentle gradient plus fine fibre noise."""
+    from PIL import Image, ImageFilter
+
+    paper = Image.new("RGB", size, base)
+    grad = Image.linear_gradient("L").rotate(90).resize(size)
+    paper = Image.composite(Image.new("RGB", size, edge), paper, grad.point(lambda v: v * 0.5))
+    noise = Image.effect_noise(size, 22).convert("RGB")
+    return Image.blend(paper, noise, 0.05).filter(ImageFilter.GaussianBlur(0.6))
+
+
+def _layout_magazine(src, focus, script: dict, size: tuple[int, int]):
+    """Magazine cover / pop-out: masthead at the top, the person cut out and breaking out of a
+    coloured rounded box (head overlapping the masthead), hook words on the left."""
+    from PIL import Image, ImageDraw, ImageEnhance, ImageOps
+
+    from scripts.enhance import cutout
+
+    W, H = size
+    accent = config.MAGAZINE_ACCENTS.get(script.get("theme"), (170, 30, 32))
+    canvas = _paper(size).convert("RGBA")
+    d = ImageDraw.Draw(canvas)
+    bx0, by0, bx1, by1 = int(W * 0.47), int(H * 0.36), int(W * 0.96), H + 40
+    bcx = (bx0 + bx1) // 2
+    d.rounded_rectangle([bx0 + 8, by0 + 10, bx1 + 8, by1], radius=int(H * 0.05), fill=(0, 0, 0, 60))
+    d.rounded_rectangle([bx0, by0, bx1, by1], radius=int(H * 0.05), fill=accent + (255,))
+    # masthead (drawn before the subject so the head overlaps it)
+    mast = script.get("thumbnail_masthead") or script.get("year") or ""
+    if mast:
+        fs = int(H * 0.30)
+        while fs > 30:
+            mf = _serif(fs)
+            mb = d.textbbox((0, 0), mast, font=mf)
+            if mb[2] - mb[0] <= (bx1 - bx0) * 1.02:
+                break
+            fs = int(fs * 0.92)
+        d.text((bcx - (mb[2] - mb[0]) // 2 - mb[0], int(H * 0.02) - mb[1]), mast, font=mf,
+               fill=tuple(max(0, int(c * 0.75)) for c in accent) + (255,))
+    # subject: cut-out popping out of the box, or the photo clipped inside it
+    work = src.copy()
+    work.thumbnail((1600, 1600))
+    cut = cutout(work)
+    grade = lambda im: ImageEnhance.Color(ImageEnhance.Contrast(im).enhance(1.12)).enhance(1.15)
+    if cut is not None:
+        alpha = cut.split()[3]
+        sb = alpha.getbbox()
+        subj = cut.crop(sb)
+        target_h = int(H * 0.92)
+        if focus:  # scale from the face: face about 20% of the height, top of head near 10%
+            fh = (focus[3] - focus[1]) * work.size[1]
+            scale = (H * 0.20) / max(fh, 1)
+            scale = min(scale, target_h * 1.25 / subj.size[1])
+        else:
+            scale = target_h / subj.size[1]
+        subj = subj.resize((max(1, int(subj.size[0] * scale)), max(1, int(subj.size[1] * scale))), Image.LANCZOS)
+        rgb = grade(subj.convert("RGB"))
+        rgb.putalpha(subj.split()[3])
+        sx = bcx - subj.size[0] // 2
+        if focus:  # centre the face over the box
+            fcx = ((focus[0] + focus[2]) / 2 * work.size[0] - sb[0]) * scale
+            sx = int(bcx - fcx)
+        sy = max(int(H * 0.08), H - subj.size[1])
+        canvas.alpha_composite(rgb, (max(-subj.size[0] // 3, min(sx, W - subj.size[0] // 2)), sy))
+    else:
+        pw, ph = bx1 - bx0 - int(W * 0.04), H - by0 - int(H * 0.08)
+        photo, _ = _fit_focus(src, (pw, ph), focus, (0.5, 0.42), 0.4)
+        photo = grade(photo).convert("RGBA")
+        mask = Image.new("L", photo.size, 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, pw, ph], radius=int(H * 0.035), fill=255)
+        canvas.paste(photo, (bx0 + int(W * 0.02), by0 + int(H * 0.04)), mask)
+    d = ImageDraw.Draw(canvas)
+    # left column: year badge, hook words, brand
+    margin, ink = int(W * 0.05), (24, 20, 16)
+    year = script.get("year") or ""
+    y = int(H * 0.40)
+    if year and year != mast:
+        yf = _font(int(H * 0.075))
+        yb = d.textbbox((0, 0), year, font=yf)
+        pad = int((yb[3] - yb[1]) * 0.35)
+        d.rounded_rectangle([margin, int(H * 0.24), margin + yb[2] - yb[0] + 2 * pad, int(H * 0.24) + yb[3] - yb[1] + 2 * pad],
+                            radius=pad, fill=config.THUMB_BADGE_RGB)
+        d.text((margin + pad - yb[0], int(H * 0.24) + pad - yb[1]), year, font=yf, fill=(15, 12, 8))
+    text = (script.get("thumbnail_text") or script.get("hook") or "").upper()
+    fs = int(H * 0.12)
+    while True:
+        font = _font(fs)
+        lines = _layout_words(d, text, font, int(W * 0.38))
+        if len(lines) <= 3 or fs < 30:
+            break
+        fs = int(fs * 0.9)
+    for line in lines:
+        x = margin
+        for w, e in line:
+            d.text((x, y), w, font=font, fill=accent if e else ink)
+            x += d.textlength(w + " ", font=font)
+        y += int(fs * 1.08)
+    d.text((margin, H - int(H * 0.10)), config.CHANNEL_NAME.upper(), font=_font(int(H * 0.032)), fill=(110, 90, 60))
+    return canvas.convert("RGB")
+
+
+def _layout_editorial(src, focus, script: dict, size: tuple[int, int]):
+    """Quiet vintage look: the frame as a tilted photo print on warm paper, serif headline."""
+    import random
+
+    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
+
+    W, H = size
+    rnd = random.Random(script.get("topic_key", "x"))
+    # warm paper: cream gradient + fine fibre noise
+    paper = Image.new("RGB", size, (236, 224, 198))
+    grad = Image.linear_gradient("L").rotate(90).resize(size)
+    paper = Image.composite(Image.new("RGB", size, (214, 196, 160)), paper, grad.point(lambda v: v * 0.55))
+    noise = Image.effect_noise(size, 22).convert("RGB")
+    paper = Image.blend(paper, noise, 0.06).filter(ImageFilter.GaussianBlur(0.6))
+    # the photo print (right side), gently graded, white border, soft shadow, slight tilt
+    pw, ph = int(W * 0.46), int(H * 0.66)
+    photo, _ = _fit_focus(src, (pw, ph), focus, (0.5, 0.45), 0.4)
+    photo = ImageOps.autocontrast(photo, cutoff=1)
+    photo = ImageEnhance.Color(photo).enhance(0.85)
+    sepia = ImageOps.colorize(ImageOps.grayscale(photo), black=(30, 20, 10), white=(250, 238, 214))
+    photo = Image.blend(photo, sepia, 0.35)
+    border = int(W * 0.014)
+    printed = ImageOps.expand(photo, border=border, fill=(250, 247, 240))
+    printed = ImageOps.expand(printed, border=(0, 0, 0, border * 3), fill=(250, 247, 240))  # polaroid lip
+    angle = rnd.uniform(-4.5, -2.0)
+    rot = printed.convert("RGBA").rotate(angle, resample=Image.BICUBIC, expand=True)
+    shadow = Image.new("RGBA", rot.size, (0, 0, 0, 0))
+    shadow.putalpha(rot.split()[3].point(lambda a: int(a * 0.45)))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(14))
+    x0, y0 = W - rot.size[0] - int(W * 0.04), (H - rot.size[1]) // 2 + int(H * 0.01)
+    canvas = paper.convert("RGBA")
+    canvas.alpha_composite(shadow, (x0 + 12, y0 + 16))
+    canvas.alpha_composite(rot, (x0, y0))
+    d = ImageDraw.Draw(canvas)
+    ink, accent = (34, 26, 18), (150, 40, 30)
+    margin, max_w = int(W * 0.06), int(W * 0.38)
+    year = script.get("year") or ""
+    if year:
+        yf = _serif(int(H * 0.085))
+        d.text((margin, int(H * 0.12)), year, font=yf, fill=accent)
+        yb = d.textbbox((margin, int(H * 0.12)), year, font=yf)
+        d.line([(margin, yb[3] + int(H * 0.025)), (margin + int(W * 0.12), yb[3] + int(H * 0.025))],
+               fill=accent, width=max(3, H // 180))
+    text = (script.get("thumbnail_text") or script.get("hook") or "").replace("*", "")
+    fs = int(H * 0.13)
+    while True:
+        font = _serif(fs)
+        lines = _wrap(d, text.title() if text.isupper() else text, font, max_w)
+        if len(lines) <= 4 or fs < 36:
+            break
+        fs = int(fs * 0.9)
+    y = int(H * 0.30)
+    for line in lines:
+        d.text((margin, y), line, font=font, fill=ink)
+        y += int(fs * 1.12)
+    bf = _font(int(H * 0.032))
+    d.text((margin, H - int(H * 0.11)), config.CHANNEL_NAME.upper(), font=bf, fill=(110, 90, 60))
+    return canvas.convert("RGB")
 
 
 # ---------------------------------------------------------------------------

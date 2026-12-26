@@ -238,6 +238,23 @@ def add_to_playlists(video_id: str, names: list[str]) -> list[str]:
     return added
 
 
+def set_thumbnail(video_id: str, image: Path) -> bool:
+    """Set (or replace) a video's custom thumbnail. Needs a phone-verified channel."""
+    from googleapiclient.discovery import build
+    from googleapiclient.errors import HttpError
+    from googleapiclient.http import MediaFileUpload
+
+    yt = build("youtube", "v3", credentials=load_credentials(), cache_discovery=False)
+    try:
+        yt.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(image), mimetype="image/jpeg")).execute()
+        log.info("Thumbnail set for %s", video_id)
+        return True
+    except HttpError as exc:
+        log.warning("Thumbnail not set for %s (verify the channel at youtube.com/verify): %s",
+                    video_id, str(exc)[:200])
+        return False
+
+
 def brand_channel() -> None:
     """One-time: set the channel description and keywords (the channel name is untouched)."""
     from googleapiclient.discovery import build
@@ -297,9 +314,14 @@ def main() -> None:
                     help="LONG_ID SHORT_ID [SHORT_ID ...]: add the long video's link to the Shorts")
     ap.add_argument("--make-public", nargs="*", metavar="VIDEO_ID",
                     help="make these videos public (no IDs: private uploads from the last 24 h)")
+    ap.add_argument("--set-thumbnail", nargs=2, metavar=("VIDEO_ID", "IMAGE"),
+                    help="set or replace a video's custom thumbnail")
     ap.add_argument("--brand-channel", action="store_true",
                     help="one-time: set the channel description and keywords from config.py")
     args = ap.parse_args()
+    if args.set_thumbnail:
+        set_thumbnail(args.set_thumbnail[0], Path(args.set_thumbnail[1]))
+        return
     if args.brand_channel:
         brand_channel()
         return

@@ -227,11 +227,15 @@ def run_ffmpeg(args: Iterable[str], timeout: float | None = None, cwd: Path | No
 
 
 def probe_duration(path_or_url: str | Path, timeout: float = 60) -> float:
-    proc = subprocess.run(
-        [ffprobe_bin(), "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=nw=1:nk=1", str(path_or_url)],
-        capture_output=True, text=True, timeout=timeout,
-    )
+    """Duration in seconds; 0.0 when unknown (unreadable, or a slow server timed out)."""
+    try:
+        proc = subprocess.run(
+            [ffprobe_bin(), "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=nw=1:nk=1", str(path_or_url)],
+            capture_output=True, text=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return 0.0
     try:
         return float(proc.stdout.strip().splitlines()[0])
     except (ValueError, IndexError):
@@ -239,11 +243,14 @@ def probe_duration(path_or_url: str | Path, timeout: float = 60) -> float:
 
 
 def has_video_stream(path: Path) -> bool:
-    proc = subprocess.run(
-        [ffprobe_bin(), "-v", "error", "-select_streams", "v:0",
-         "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True, timeout=60,
-    )
+    try:
+        proc = subprocess.run(
+            [ffprobe_bin(), "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True, timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        return False
     return "video" in proc.stdout
 
 

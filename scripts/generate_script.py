@@ -39,6 +39,8 @@ MOCK_SCRIPT = {
     "topic_key": "apollo-11-tv-broadcast-1969",
     "hook": "In 1969, one blurry black-and-white picture stopped the entire planet.",
     "thumbnail_text": "ONE *GRAINY* PICTURE",
+    "thumbnail_focus": "the astronaut",
+    "thumbnail_style": "curiosity",
     "screen_hook": "THE WHOLE WORLD WATCHED ONE *BLURRY* SCREEN",
     "narration_segments": [
         {"text": "In July 1969, one blurry black-and-white picture stopped the entire planet. "
@@ -239,10 +241,26 @@ WRITING RULES
 - "description": 2 short paragraphs (max 900 characters) summarising the story for YouTube.
   No links, no hashtags, no angle brackets.
 - "tags": 12-20 lowercase-friendly tags, no "#".
-- "thumbnail_text": 2-4 punchy ALL-CAPS words for the thumbnail that ADD to the title
-  instead of repeating it (no year; the year gets its own badge). Wrap the ONE most
-  striking word in asterisks for yellow emphasis, e.g. title "1931: The Woman Who Woke
-  London with Dried Peas" -> thumbnail "HUMAN *ALARM* CLOCK".
+- "thumbnail_text": 2-4 punchy ALL-CAPS words for the thumbnail. Title and thumbnail are a
+  CURIOSITY PAIR: together they raise one burning question that only the video answers.
+  The thumbnail never repeats the title; it adds the surprising, emotional or "wait, what?"
+  part (no year; the year gets its own badge). A short question or exclamation works well.
+  Wrap the ONE most striking word in asterisks for yellow emphasis, e.g. title "1931: The
+  Woman Who Woke London with Dried Peas" -> thumbnail "HUMAN *ALARM* CLOCK"; title "1950s:
+  The Kitchen That Cooked Dinner Before You Got Home" -> "NO *COOK* NEEDED?".
+  Honest: never promise something the video does not show.
+- "thumbnail_style": the thumbnail look that fits THIS story best:
+  "curiosity" = odd object, invention, mystery or big number (giant words + red circle);
+  "face" = the story is about a person and their emotion (tight close-up of a real face);
+  "editorial" = calm, nostalgic everyday-life story (vintage photo print, serif headline);
+  "magazine" = the story centres on ONE real person who is surely clearly filmed (magazine
+  cover: bold masthead word, the person popping out of a coloured frame).
+  The title names the situation; the thumbnail shows the surprising detail. Both stay honest.
+- "thumbnail_masthead": ONE bold word for a magazine-cover masthead (the year, a name or the
+  theme, e.g. "1939", "ROBOT", "HOUDINI"); max 10 letters.
+- "thumbnail_focus": 1-4 words naming the single most intriguing THING a viewer would see in
+  the footage and wonder about (e.g. "the robot", "the woman's helmet", "the tiger"); the
+  thumbnail circles it in red.
 - "screen_hook": 3-7 word ALL-CAPS hook shown in a header box at the top of the Short for
   the whole video. Punchy and intriguing, like a tabloid headline or "POV:" line, honest to
   the story. Wrap exactly ONE key word in asterisks for colour emphasis.
@@ -258,7 +276,7 @@ WRITING RULES
 
 Return ONLY a JSON object with exactly these keys:
 {{"title_options": [str, str, str, str, str], "title": str, "year": str, "theme": one of {list(config.THEMES)}, "topic_key": str,
- "hook": str, "thumbnail_text": str, "screen_hook": str,
+ "hook": str, "thumbnail_text": str, "thumbnail_style": str, "thumbnail_masthead": str, "thumbnail_focus": str, "screen_hook": str,
  "closing_thought": {{"type": str, "text": str, "by": str}},
  "narration_segments": [{{"text": str, "visual": str, "chapter": str (optional)}}, ...],
  "search_queries": [str, ...], "description": str, "tags": [str, ...]}}"""
@@ -425,6 +443,11 @@ def validate(script: dict, fmt: str) -> dict:
         script["theme"] = "voices_everyday_life"
     script["topic_key"] = str(script.get("topic_key") or script["title"]).strip()
     script["thumbnail_text"] = str(script.get("thumbnail_text") or script["hook"])[:60]
+    style = str(script.get("thumbnail_style") or "").strip().lower()
+    script["thumbnail_style"] = style if style in config.THUMB_STYLES else "curiosity"
+    mast = re.sub(r"[^A-Za-z0-9' -]", "", str(script.get("thumbnail_masthead") or "")).strip().upper()
+    script["thumbnail_masthead"] = (mast.split()[0] if mast else "")[:12] or script.get("year", "")
+    script["thumbnail_focus"] = re.sub(r"[<>{}\\]", "", str(script.get("thumbnail_focus") or "")).strip()[:60]
     hook = re.sub(r"[<>{}\\]", "", str(script.get("screen_hook") or script["thumbnail_text"])).strip()
     script["screen_hook"] = " ".join(hook.split()[:9]).upper()
     ct = script.get("closing_thought")
