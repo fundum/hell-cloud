@@ -490,7 +490,12 @@ def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
     d = ImageDraw.Draw(base)
     year = script.get("year") or ""
     text = (script.get("thumbnail_text") or script.get("screen_hook") or script.get("hook") or "").upper()
-    white, yellow, magenta = (255, 255, 255), (255, 224, 0), (230, 20, 180)
+    # the video's own look: same font, box and colours as the header inside the video
+    lk = formats.look(script.get("style"))
+    classic = lk is formats.LOOKS["classic"]
+    white, yellow = (255, 255, 255), (255, 224, 0) if classic else formats.rgb(lk["accent"])
+    badge = config.THUMB_BADGE_RGB if classic else formats.rgb(lk["accent"])
+    lettering = lambda size: _look_font(lk, size)
 
     if fmt == "long":
         # dark fade on the left for the text column
@@ -504,12 +509,12 @@ def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
         margin, max_w = int(W * 0.05), int(W * 0.5)
         fs = int(H * 0.2)
         while True:
-            font = _font(fs)
+            font = lettering(fs)
             lines = _layout_words(d, text, font, max_w)
             if len(lines) <= 3 or fs < 40:
                 break
             fs = int(fs * 0.9)
-        line_h = int(fs * 1.05)
+        line_h = int(font.size * 1.05)
         block = line_h * len(lines)
         y = max(int(H * 0.30), (H - block) // 2 + int(H * 0.08))
         text_top = y
@@ -520,7 +525,7 @@ def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
             bw, bh = bx[2] - bx[0] + 2 * pad, bx[3] - bx[1] + 2 * pad
             by = y - bh - int(H * 0.04)
             d.rounded_rectangle([margin + 6, by + 6, margin + bw + 6, by + bh + 6], radius=pad, fill=(0, 0, 0))
-            d.rounded_rectangle([margin, by, margin + bw, by + bh], radius=pad, fill=config.THUMB_BADGE_RGB)
+            d.rounded_rectangle([margin, by, margin + bw, by + bh], radius=pad, fill=badge)
             d.text((margin + pad - bx[0], by + pad - bx[1]), year, font=yf, fill=(15, 12, 8))
         widest = 0
         for line in lines:
@@ -546,22 +551,24 @@ def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
         margin, pad = int(W * 0.06), int(W * 0.035)
         fs = int(W * 0.105)
         while True:
-            font = _font(fs)
+            font = lettering(fs)
             lines = _layout_words(d, text, font, W - 2 * margin - 2 * pad)
             if len(lines) <= 3 or fs < 40:
                 break
             fs = int(fs * 0.9)
-        line_h = int(fs * 1.15)
+        line_h = int(font.size * 1.15)
+        cap = font.getbbox("H")                       # centre the capitals in their line
+        lift = (line_h - (cap[3] - cap[1])) / 2 - cap[1]
         y0 = int(H * 0.11)
         box_h = line_h * len(lines) + 2 * pad
         d.rectangle([margin + 10, y0 + 10, W - margin + 10, y0 + box_h + 10], fill=(0, 0, 0))
-        d.rectangle([margin, y0, W - margin, y0 + box_h], fill=white)
+        d.rectangle([margin, y0, W - margin, y0 + box_h], fill=formats.rgb(lk["box"]))
         y = y0 + pad
         for line in lines:
             lw = d.textlength(" ".join(w for w, _ in line), font=font)
             x = (W - lw) / 2
             for w, e in line:
-                d.text((x, y), w, font=font, fill=magenta if e else (16, 16, 16))
+                d.text((x, y + lift), w, font=font, fill=formats.rgb(lk["emphasis"] if e else lk["text"]))
                 x += d.textlength(w + " ", font=font)
             y += line_h
         if year:
@@ -571,7 +578,7 @@ def make_thumbnail(script: dict, manifest: dict, fmt: str, out: Path) -> Path:
             bw, bh = bx[2] - bx[0] + 2 * pad2, bx[3] - bx[1] + 2 * pad2
             x0, y1 = (W - bw) // 2, int(H * 0.80)
             d.rounded_rectangle([x0 + 8, y1 + 8, x0 + bw + 8, y1 + bh + 8], radius=pad2, fill=(0, 0, 0))
-            d.rounded_rectangle([x0, y1, x0 + bw, y1 + bh], radius=pad2, fill=config.THUMB_BADGE_RGB)
+            d.rounded_rectangle([x0, y1, x0 + bw, y1 + bh], radius=pad2, fill=badge)
             d.text((x0 + pad2 - bx[0], y1 + pad2 - bx[1]), year, font=yf, fill=(15, 12, 8))
         _brand_tag(d, W, H, int(W * 0.032))
 
@@ -589,6 +596,16 @@ def _save_thumb(img, out: Path, best: Path | None, circled: bool) -> Path:
     log.info("Thumbnail written: %s (from %s%s)", out, best.name if best else "plain background",
              ", focus circled" if circled else "")
     return out
+
+
+def _look_font(look: dict, size: int):
+    """The header font of a video's look (scripts/formats.py)."""
+    from PIL import ImageFont
+
+    try:
+        return ImageFont.truetype(str(config.ASSETS_DIR / "fonts" / look["header_file"]), int(size * look["header_size"]))
+    except OSError:
+        return _font(size)
 
 
 def _serif(size: int):

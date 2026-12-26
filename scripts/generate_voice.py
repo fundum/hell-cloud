@@ -169,16 +169,6 @@ def chunk_words(words: list[dict], max_words: int, max_chars: int) -> list[list[
     return chunks
 
 
-def _title_text(title: str, year: str) -> str:
-    """Title with the leading year/decade in amber, e.g. '{amber}1931:{white} The Woman...'."""
-    t = _ass_escape(title)
-    m = re.match(r"^((?:1[89]\d\d|19\d0s)(?:\s*[-–]\s*(?:1[89]\d\d|19\d0s))?:?)\s*(.*)$", t)
-    if m:
-        return (f"{{\\c{config.CAPTION_HIGHLIGHT}}}{m.group(1)}"
-                f"{{\\c{config.TITLE_TEXT}}} {m.group(2)}")
-    return t
-
-
 def _look(spec: dict) -> dict:
     """Fonts and colours of this video (scripts/formats.py)."""
     return spec.get("look") or formats.LOOKS["classic"]

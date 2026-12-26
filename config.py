@@ -387,19 +387,7 @@ XFADE_GROUP = 12                   # shots joined per pass (memory friendly)
 CAPTION_FONT = "Arial"             # Liberation Sans is used on Linux runners
 CAPTION_PRIMARY = "&H00FFFFFF"     # ASS colours: &HAABBGGRR
 CAPTION_HIGHLIGHT = "&H003CC8FF"   # amber
-# Colorful captions: the spoken word lights up; colour rotates per caption line.
-CAPTION_COLORS = [
-    "&H0000F0FF",  # yellow  #FFF000
-    "&H00FFE01E",  # cyan    #1EE0FF
-    "&H00A85CFF",  # pink    #FF5CA8
-    "&H005CFF7C",  # lime    #7CFF5C
-    "&H003D8AFF",  # orange  #FF8A3D
-]
-# Shorts header: white box, black heavy uppercase text, one keyword in magenta.
-HEADER_FONT = "Montserrat ExtraBold"
-TITLE_TEXT = "&H00101010"          # near-black text
-TITLE_BOX = "&H00FFFFFF"           # solid white box
-TITLE_EMPHASIS = "&H00B414E6"      # magenta #E614B4
+HEADER_FONT = "Montserrat ExtraBold"   # header, caption and box colours of each look: scripts/formats.py
 CAPTION_OUTLINE = "&H00000000"
 CAPTION_SHADOW = "&H96000000"
 YEAR_BADGE_BG = "&H003CC8FF"

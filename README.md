@@ -23,7 +23,7 @@ A zero-cost pipeline that writes, narrates, assembles and uploads 20th-century a
 | `five_small_things` | a rich place seen through its details | hopeful |
 | `then_and_now` | what we still do, but differently | warm |
 
-The format sets the structure, opening, chapter titles, pace and music mood. The look (seven of them: fonts, header, caption colours, film grade, transitions, chapter cards), the narrator (six voices) and the wording of the invitations rotate as well, and never repeat back to back. The real-footage Short has five cuts of its own: explained, a guessing game, slow, numbered, a diary. The long video never uses the format of its Short. A script file can fix its format with `"story_format"`. What was used is kept in `state/history.json`.
+The format sets the structure, opening, chapter titles, pace and music mood. The look (seven of them: fonts, header, caption colours, film grade, transitions, chapter cards), the narrator (six voices) and the wording of the invitations rotate as well, and never repeat back to back. The thumbnail uses the fonts and colours of its video's look. The real-footage Short has five cuts of its own: explained, a guessing game, slow, numbered, a diary. The long video never uses the format of its Short. A script file can fix its format with `"story_format"`. What was used is kept in `state/history.json`.
 
 **Finished videos are never lost:** YouTube limits how many videos a channel may upload in a day. When it refuses one, the finished video stays in the run's artifact, `state/pending.json` remembers it, and the next daily run publishes it instead of making new videos. `--hold` (workflow input `hold`) uses the same queue on purpose: build now, look at the `sheets-N` artifact, let the next daily run publish.
 

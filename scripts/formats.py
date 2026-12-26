@@ -28,6 +28,13 @@ def _c(rgb: str) -> str:
     return f"&H00{rgb[5:7]}{rgb[3:5]}{rgb[1:3]}".upper()
 
 
+def rgb(color: str) -> tuple[int, int, int]:
+    """'#RRGGBB' or an ASS colour -> (r, g, b), for the thumbnails."""
+    if color.startswith("#"):
+        return int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
+    return int(color[8:10], 16), int(color[6:8], 16), int(color[4:6], 16)
+
+
 ANDREW, AVA, BRIAN, EMMA = (f"en-US-{n}MultilingualNeural" for n in ("Andrew", "Ava", "Brian", "Emma"))
 RYAN, SONIA = "en-GB-RyanNeural", "en-GB-SoniaNeural"
 
