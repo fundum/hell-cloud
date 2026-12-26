@@ -29,14 +29,44 @@ def _films(manifest: dict) -> list[Path]:
     return [f for f in films if (probe_duration(f) or 0) >= 3]
 
 
+def _moments(manifest: dict) -> list[tuple[Path, float]]:
+    """(clip, steady start) of the moments chosen one by one for the long video (scripts/scout.py),
+    spread over the whole story; [] when the video was cut from a few longer clips instead."""
+    assets, out, seen = manifest.get("assets", {}), [], set()
+    for seg in manifest.get("segments", []):
+        for a, start in zip(seg["assets"], seg.get("starts") or []):
+            rec = assets.get(a, {})
+            path = config.ROOT / rec.get("file", "")
+            if a in seen or "see" not in rec or start is None or not path.exists() \
+                    or (rec.get("length") or 0) - start < config.RAW_CLIP_SECONDS:
+                continue
+            seen.add(a)
+            out.append((path, float(start), bool(rec.get("topic"))))
+    story = [m for m in out if m[2]]
+    out = story if len(story) >= config.RAW_CLIPS * 2 else out
+    n = min(len(out), config.RAW_MOMENTS)
+    return [out[int(i * len(out) / n)][:2] for i in range(n)] if n >= config.RAW_CLIPS else []
+
+
 def pick_cuts(manifest: dict, n: int, title: str, story: str) -> list[tuple[Path, float]]:
     """The n most important moments as (clip, start second): Gemini ranks sampled frames from
     every film clip; each cut starts just before its key frame. The strongest moment opens
     the Short (hook), the rest follow in story order. Fallback: evenly spread clips."""
     from scripts.vision import rank_frames
 
-    films = _films(manifest)[:config.RAW_MAX_SOURCE_CLIPS]
     dur = config.RAW_CLIP_SECONDS
+    ready = _moments(manifest)
+    if ready:
+        frames = []
+        for i, (src, start) in enumerate(ready):
+            frame = config.CLIPS_DIR / f"rawcand_{i:02d}.jpg"
+            run_ffmpeg(["-ss", f"{start + 1.5:.2f}", "-i", src, "-frames:v", "1", "-q:v", "3",
+                        "-vf", "scale=480:-2", frame])
+            frames.append(frame)
+        top = (rank_frames(frames, title, story, n) or [int(i * len(ready) / n) for i in range(n)])[:n]
+        top += [i for i in range(len(ready)) if i not in top][:n - len(top)]
+        return [ready[i] for i in top[:1] + sorted(top[1:])]
+    films = _films(manifest)[:config.RAW_MAX_SOURCE_CLIPS]
     cands: list[tuple[int, float, Path]] = []      # (clip index, frame time, frame path)
     for ci, src in enumerate(films):
         length = probe_duration(src) or 0

@@ -359,7 +359,7 @@ def _call_gemini(prompt: str) -> str:
     # best model first, every time: a model that was only busy a moment ago may answer now
     models = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS if m != config.GEMINI_MODEL]
     models = [m for m in models if m not in _SPENT] or ([_WORKING_MODEL] if _WORKING_MODEL else models)
-    discovered = False
+    discovered = waited = busy = False
     gen_config = types.GenerateContentConfig(
         system_instruction=SYSTEM_INSTRUCTION,
         temperature=config.GEMINI_TEMPERATURE,
@@ -386,9 +386,12 @@ def _call_gemini(prompt: str) -> str:
                 last_exc = exc
                 code = getattr(exc, "code", None)
                 log.warning("Gemini %s error %s: %s", model, code, str(exc)[:200])
-                if code == 429 and ("PerDay" in str(exc) or attempt >= 2):
+                if code == 429 and "PerDay" in str(exc):
                     _SPENT.add(model)
-                    break  # out of quota: waiting does not help
+                    break  # out of quota for today: waiting does not help
+                busy = busy or code in (429, 500, 502, 503, 504)
+                if code == 429 and attempt >= 2:
+                    break
                 if code == 503 and attempt >= 2:
                     break  # model overloaded: switch models instead of waiting
                 if code in (429, 500, 502, 503, 504):
@@ -403,10 +406,15 @@ def _call_gemini(prompt: str) -> str:
                 time.sleep(5 * attempt)
         if i >= len(models) and not discovered:  # configured names all failed: ask Google
             discovered = True
-            extra = [m for m in discover_models(client) if m not in models]
+            extra = [m for m in discover_models(client) if m not in models and m not in _SPENT]
             if extra:
                 log.info("Discovered available models: %s", ", ".join(extra[:5]))
                 models += extra
+        if i >= len(models) and busy and not waited:
+            waited = True                 # everything busy at once: one patient second round
+            log.info("All models are busy; trying again in a minute")
+            time.sleep(60)
+            i = 0
     raise RuntimeError(f"All Gemini models failed: {last_exc}")
 
 

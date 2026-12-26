@@ -106,7 +106,7 @@ def _call(parts: list, key: str, cheap_first: bool = False) -> dict | None:
     models = list(dict.fromkeys([generate_script._WORKING_MODEL or config.GEMINI_MODEL, config.GEMINI_MODEL,
                                  *config.GEMINI_FALLBACK_MODELS]))
     if cheap_first:                # looking at frames is easy work: keep the best model's quota for the edit
-        models.reverse()
+        models.sort(key=lambda m: "lite" not in m)
     for attempt in range(2):
         for model in [m for m in models if m not in _BUSY] or models:
             try:

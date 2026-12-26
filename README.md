@@ -6,11 +6,15 @@ A zero-cost pipeline that writes, narrates, assembles and uploads 20th-century a
 
 1. One **Short** (1080x1920) that sparks curiosity. The theme rotates by day: Voices & Everyday Life → Lost Nature & Missions → "Wait, That Was Real?".
 2. One **long-form video** (1920x1080, 8–10 minutes) that tells the **full story** behind that Short in 4–6 chapters, with YouTube chapter timestamps in the description.
-3. One **real-footage Short** with no voice-over, edited into a new piece so it is not "reused content": the story's most important film moments (Gemini vision ranks frames from every clip; each cut starts just before its key moment, the strongest one opens and freezes for a beat), slow push-in / pull-out moves on every shot, a caption on every shot that explains what you see with context from the story (Gemini vision looks at each shot), the closing question as an end card, and an **original music score composed in code for each video** (`scripts/music.py`, so no licences and no Content ID claims) under the projector sound. It reuses the long video's footage, so it needs no extra downloads. Set `RAW_SHORT=false` to turn it off, `RAW_MUSIC=false` for projector sound only.
+3. One **real-footage Short** with no voice-over, edited into a new piece so it is not "reused content": the story's most important film moments (Gemini vision ranks frames from the whole video; each cut starts just before its key moment, the strongest one opens and freezes for a beat), slow push-in / pull-out moves on every shot, a caption on every shot that explains what you see with context from the story (Gemini vision looks at each shot), the closing question as an end card, and an **original music score composed in code for each video** (`scripts/music.py`, so no licences and no Content ID claims) under the projector sound. It reuses the long video's footage, so it needs no extra downloads. Set `RAW_SHORT=false` to turn it off, `RAW_MUSIC=false` for projector sound only.
 
 **Fact check before publishing:** every script (Short, long video, and the real-footage Short's titles and captions) goes through `scripts/fact_check.py` before anything is rendered. Gemini compares it with the Wikipedia articles on the story (plus Google Search when the quota allows): years, names, places, numbers, quotes, whether the footage claimed could exist (e.g. no film of an animal after its extinction), and whether an advert or prototype is being told as if it really worked. Atmosphere, reflections and questions are storytelling and are left alone. Small errors are corrected and re-checked; a false or unsupported premise rejects the story and a new one is written. After rendering, a video whose picture or sound does not run the full length is refused too. If the checker can't be reached, nothing is published (`FACT_CHECK_REQUIRED=false` to publish anyway).
 
-**Film first, photos last:** a Short's story is only accepted when real film about it exists in the archives (`MIN_STORY_FILMS`). Shots come from films about the story, then other parts of those same films, then real film of everyday life from the same years. Photos are used only when all of that runs out: never in Shorts, at most 6% of a long video's shots (`MAX_STILL_SHARE`). Then the film-editor step (`scripts/storyboard.py`) drops black, faded and title-card moments, and Gemini looks at the rest next to the narration to match pictures to words and pick the opening shot.
+**Film first, photos last:** a Short's story is only accepted when real film about it exists in the archives (`MIN_STORY_FILMS`). The scout (`scripts/scout.py`) looks through 20-30 whole films about the story and its years, using the small preview frames the Internet Archive publishes for every 30-60 seconds of film. Gemini describes each moment, matches the descriptions to the narration and picks the opening; parts that nothing fits get another search. Only the chosen seconds are downloaded, each shot starts after a scene change, and no moment is shown twice. When there is too little to choose from, the older clip-by-clip method takes over (films about the story, other parts of them, then everyday film of the same years). Photos are the last resort: never in Shorts, at most 6% of a long video's shots (`MAX_STILL_SHARE`).
+
+**Never on screen:** real deaths and injuries, cruelty, nudity, racist caricature. Films whose archive title, subjects or description warn of these are skipped (`SENSITIVE_FOOTAGE`), and one such frame rules out its whole film.
+
+**A day is never lost:** after two story ideas that fail the checks, the writer takes a story from `assets/story_bank.json`, a list whose Wikipedia sources and public-domain films were tested, and writes it from the source text.
 
 **Channel comments:** each daily run posts the channel's own comment on the previous day's videos once they are public: on Shorts the full video's name and link first, then the closing question and a subscribe invite. (YouTube shows links in Shorts comments as plain text, which is why the name is there too.) The API can't pin comments: pin them in YouTube Studio.
 
@@ -111,9 +115,10 @@ python main.py --format short --theme wait_that_was_real --dry-run
 python main.py --format long --dry-run
 python main.py --format long --script my_script.json --dry-run   # use a corrected script; still fact-checked
 python main.py --daily --dry-run        # the full daily batch: 1 Short + its full-story long video
+python main.py --daily --dry-run --script scripts_ready/1956-firebird/short.json --long-script scripts_ready/1956-firebird/long.json
 ```
 
-Results are written to `output\final.mp4`, `output\thumbnail.jpg`, `output\credits.txt` and `output\metadata.json`. In a daily batch, each video's files are also copied to `output\runs\<date>_<label>\`.
+Results are written to `output\final.mp4`, `output\thumbnail.jpg`, `output\credits.txt` and `output\metadata.json`. In a daily batch, each video's files are also copied to `output\runs\<date>_<label>\`, with a contact sheet of every video in `output\sheets\` (the small `sheets-N` artifact on GitHub).
 
 Theme IDs: `voices_everyday_life`, `lost_nature_missions`, `wait_that_was_real`.
 
@@ -196,6 +201,7 @@ Everything is in `config.py`. These environment variables override the most comm
 | `NARRATION_MUSIC` | `true` | the same kind of original score, very soft, under the narration |
 | `FACT_CHECK` / `FACT_CHECK_REQUIRED` | `true` / `true` | fact-check every script; refuse to publish if the check can't run |
 | `FACT_CHECK_GROUNDED` | `true` | ground the fact check with Google Search (falls back to plain Gemini) |
+| `SCOUT` | `true` | look through whole films and download only the chosen seconds |
 | `ALLOW_CC_BY_SA` | `false` | also accept CC BY-SA media |
 | `MAX_VIDEOS_SHORT` / `MAX_VIDEOS_LONG` | `22` / `50` | most film clips downloaded per video |
 | `ARCHIVE_OPEN_VIDEO_SEARCH` | `false` | also take videos from uncurated Internet Archive uploads (riskier) |

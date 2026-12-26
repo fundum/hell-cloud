@@ -156,8 +156,10 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 # (gemini-2.5-flash / -lite are retired for new users; see AI Studio deprecations.)
 GEMINI_FALLBACK_MODELS = [
     "gemini-3.7-flash",
+    "gemini-3.6-flash",
     "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
 ]
 GEMINI_TEMPERATURE = 1.0
 GEMINI_MAX_RETRIES = 3          # per model, for 429/5xx
@@ -445,6 +447,7 @@ RAW_SHORT = os.getenv("RAW_SHORT", "true").lower() == "true"
 RAW_CLIPS = 7                      # shots in the raw Short
 RAW_MIN_CLIPS = 4                  # fewer film moments than this -> skip the raw Short
 RAW_CLIP_SECONDS = 5.5             # long enough to watch, short enough to keep pace
+RAW_MOMENTS = 28                   # moments of the long video shown to Gemini to pick the raw shots from
 RAW_MAX_SOURCE_CLIPS = 10          # film clips sampled for key moments (3 frames each)
 RAW_AMBIENT_DB = -14               # projector ambience when there is no music
 RAW_MUSIC = os.getenv("RAW_MUSIC", "true").lower() == "true"   # original score (scripts/music.py)
