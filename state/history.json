@@ -39,6 +39,46 @@
       "format": "long",
       "video_id": "zBzEj_AWxSc",
       "dry_run": false
+    },
+    {
+      "date": "2026-12-26",
+      "title": "1905: The Forgotten Trade That Roused Every House",
+      "topic_key": "london-street-cries-1905",
+      "year": "1905",
+      "theme": "voices_everyday_life",
+      "format": "short",
+      "video_id": "5IImQTO0znw",
+      "dry_run": false
+    },
+    {
+      "date": "2026-12-26",
+      "title": "1972: The Rare Footage of the Vanishing Huia",
+      "topic_key": "1972-last-huia-footage",
+      "year": "1972",
+      "theme": "lost_nature_missions",
+      "format": "short",
+      "video_id": "o3kf14DlKNc",
+      "dry_run": false
+    },
+    {
+      "date": "2026-12-26",
+      "title": "1950s: The Kitchen Appliance That Ran on Gasoline",
+      "topic_key": "gasoline-powered-vacuum-1950s",
+      "year": "1950s",
+      "theme": "wait_that_was_real",
+      "format": "short",
+      "video_id": "3fgwpCDFTcw",
+      "dry_run": false
+    },
+    {
+      "date": "2026-12-26",
+      "title": "1905 to 1972: Three Vanished Realities Caught on Film",
+      "topic_key": "compilation-2026-12-26",
+      "year": "1905-1972",
+      "theme": "compilation",
+      "format": "long",
+      "video_id": "sBKXEfT9WLw",
+      "dry_run": false
     }
   ]
 }
