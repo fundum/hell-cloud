@@ -6,6 +6,11 @@ A zero-cost pipeline that writes, narrates, assembles and uploads 20th-century a
 
 1. One **Short** (1080x1920) that sparks curiosity. The theme rotates by day: Voices & Everyday Life → Lost Nature & Missions → "Wait, That Was Real?".
 2. One **long-form video** (1920x1080, 8–10 minutes) that tells the **full story** behind that Short in 4–6 chapters, with YouTube chapter timestamps in the description.
+3. One **real-footage Short** with no voice-over, edited into a new piece so it is not "reused content": the story's most important film moments (Gemini vision ranks frames from every clip; each cut starts just before its key moment, the strongest one opens and freezes for a beat), slow push-in / pull-out moves on every shot, a caption on every shot that explains what you see with context from the story (Gemini vision looks at each shot), the closing question as an end card, and an **original music score composed in code for each video** (`scripts/music.py`, so no licences and no Content ID claims) under the projector sound. It reuses the long video's footage, so it needs no extra downloads. Set `RAW_SHORT=false` to turn it off, `RAW_MUSIC=false` for projector sound only.
+
+**Fact check before publishing:** every script (Short, long video, and the real-footage Short's titles and captions) goes through `scripts/fact_check.py` before anything is rendered. Gemini compares it with the Wikipedia articles on the story (plus Google Search when the quota allows): years, names, places, numbers, quotes, whether the footage claimed could exist (e.g. no film of an animal after its extinction), and whether an advert or prototype is being told as if it really worked. Atmosphere, reflections and questions are storytelling and are left alone. Small errors are corrected and re-checked; a false or unsupported premise rejects the story and a new one is written. After rendering, a video whose picture or sound does not run the full length is refused too. If the checker can't be reached, nothing is published (`FACT_CHECK_REQUIRED=false` to publish anyway).
+
+**Channel comments:** each daily run posts the channel's own comment (the video's closing question plus a subscribe invite) on the previous day's videos once they are public. The API can't pin comments: pin them in YouTube Studio.
 
 Each video goes public at a **peak viewing hour**. The long video goes first, so the Short's link to it works as soon as the Short is live:
 
@@ -13,6 +18,7 @@ Each video goes public at a **peak viewing hour**. The long video goes first, so
 |---|---|---|
 | Long video (full story) | 12:30 AM | 2:00 PM |
 | Short | 4:30 AM | 6:00 PM |
+| Raw-footage Short | 7:00 AM | 8:30 PM |
 
 Both upload straight away and YouTube publishes each at its time, so nothing waits on GitHub. If a run is late and a slot has already passed, that video goes public immediately. Edit `PEAK_SLOTS_BY_PLAN` in `config.py` to change the times. To go back to 3 Shorts (one per theme) + 1 long video with 3 chapters, set `DAILY_PLAN=variety`.
 
@@ -20,14 +26,14 @@ Both upload straight away and YouTube publishes each at its time, so nothing wai
 - Every long video opens with "This is Back to the 1900s. Let's go back to <year>." and ends with a question, idea or real quote to think about (also shown on screen), then "Tell us what you think in the comments, and come back to the 1900s with us tomorrow."
 - Every description starts with "⏳ Step back to <year> with Back to the 1900s…", includes the closing question, and leads with `#BackToThe1900s #History #<decade>`.
 - Every video gets the channel tags (`CHANNEL_TAGS`) plus its year and decade.
-- Videos are added to playlists automatically (created if missing): Shorts go into "1900s in 60 Seconds"; long videos go into "Full Stories: Back to the 1900s" plus their theme's playlist.
+- Videos are added to playlists automatically (created if missing): Shorts go into "1900s in 60 Seconds", real-footage Shorts into "Real Footage: The 1900s, Explained"; long videos go into "Full Stories: Back to the 1900s" plus their theme's playlist.
 - One-time: `python scripts\youtube_uploader.py --brand-channel` sets the channel description and keywords from `config.py`.
 
-**Cross-links:** each Short ends with "FULL STORY ▶ ON OUR CHANNEL" on screen, and once the long video uploads, the Short's description gets "▶ Full story (8 min): <link>" at the top. The long video's description links back to the Short. To add the link by hand: `python scripts\youtube_uploader.py --link-full LONG_ID SHORT_ID`.
+**Cross-links:** each Short ends with "FULL VIDEO ▶ DESCRIPTION & CHANNEL / SUBSCRIBE FOR MORE 1900s" on screen, and once the long video uploads, the Short's description gets "▶ Full story (8 min): <link>" at the top. The long video's description links back to the Short. To add the link by hand: `python scripts\youtube_uploader.py --link-full LONG_ID SHORT_ID`.
 
-That's 2 uploads a day, about 3,500 units of the YouTube API's default free quota of 10,000 units a day.
+That's 3 uploads a day, about 5,300 units of the YouTube API's default free quota of 10,000 units a day.
 
-**Built for Shorts retention:** each Short opens on the most striking clip (chosen by Gemini vision) with the surprising fact in the first sentence, runs about 35–42 seconds with roughly 4-second shots, and ends on a line that flows back into the first, so replays feel seamless. When a well-documented story happened on today's date, Gemini may pick it as an "on this day" story.
+**Built for Shorts retention:** each Short opens on the most striking clip (chosen by Gemini vision) with the surprising fact in the first sentence, runs as long as the story needs (about 40 seconds for a simple story, up to 1:30 for a rich one, never padded) with roughly 4-second shots. It ends with one emotional line that connects the past to the viewer's life (shown as a card when it is the closing question or quote), then the spoken sign-off "The full story is in the description and on our channel. Subscribe, and come back to the 1900s with us." (`SHORT_SIGN_OFF` in `config.py`). When a well-documented story happened on today's date, Gemini may pick it as an "on this day" story.
 
 **Moving footage comes first.** Each shot tries to get a real archival film clip (Internet Archive / Prelinger, NASA, Wikimedia Commons) before it falls back to a still photo. It tries every search phrase in the story, then reuses spare cuts from clips it already found; a still photo with Ken Burns motion is the last resort. It pulls 24 seconds from each film, so one clip can supply up to 6 different cuts. A photo appears only when no clip found for the story has any unused footage left.
 
@@ -101,6 +107,7 @@ python main.py --mock --dry-run --format short
 notepad .env
 python main.py --format short --theme wait_that_was_real --dry-run
 python main.py --format long --dry-run
+python main.py --format long --script my_script.json --dry-run   # use a corrected script; still fact-checked
 python main.py --daily --dry-run        # the full daily batch: 1 Short + its full-story long video
 ```
 
@@ -182,8 +189,13 @@ Everything is in `config.py`. These environment variables override the most comm
 | `PUBLISH_SCHEDULE` | `peak` | daily batch: `peak` slots, hours between videos, or `0` |
 | `DAILY_PLAN` | `focused` | daily batch: `focused` (1 Short + full-story long) or `variety` (3 Shorts + 1 long) |
 | `THUMB_FOCUS_CIRCLE` | `true` | red circle (and arrow) on the thumbnail's intriguing object |
+| `RAW_SHORT` | `true` | daily real-footage Short (no voice-over; captions + original music) after the long video |
+| `RAW_MUSIC` | `true` | original music score in the real-footage Short |
+| `NARRATION_MUSIC` | `true` | the same kind of original score, very soft, under the narration |
+| `FACT_CHECK` / `FACT_CHECK_REQUIRED` | `true` / `true` | fact-check every script; refuse to publish if the check can't run |
+| `FACT_CHECK_GROUNDED` | `true` | ground the fact check with Google Search (falls back to plain Gemini) |
 | `ALLOW_CC_BY_SA` | `false` | also accept CC BY-SA media |
-| `MAX_VIDEOS_SHORT` / `MAX_VIDEOS_LONG` | `16` / `50` | most film clips downloaded per video |
+| `MAX_VIDEOS_SHORT` / `MAX_VIDEOS_LONG` | `22` / `50` | most film clips downloaded per video |
 | `ARCHIVE_OPEN_VIDEO_SEARCH` | `false` | also take videos from uncurated Internet Archive uploads (riskier) |
 | `FETCH_BUDGET_SECONDS` | `1200` | time limit for media search; after it, stills already found are reused |
 | `USER_AGENT` | generic | add your own contact info if Wikimedia asks |

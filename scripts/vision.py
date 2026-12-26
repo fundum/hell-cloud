@@ -135,3 +135,113 @@ def find_focus(path: Path, title: str, focus: str = "",
         except Exception as exc:
             log.warning("Focus search with %s failed: %s", model, str(exc)[:150])
     return None
+
+
+def rank_frames(paths: list[Path], title: str, story: str, n: int) -> list[int] | None:
+    """Indices of the `n` most important frames for telling this story without narration
+    (best first), or None when Gemini can't decide."""
+    if len(paths) <= n or not config.GEMINI_API_KEY:
+        return None
+    try:
+        from google import genai
+        from google.genai import types
+
+        from scripts import generate_script
+    except ImportError:
+        return None
+    order = list(range(len(paths)))[:30]
+    random.shuffle(order)              # no position bias
+    shown = [paths[i] for i in order]
+    parts: list = [
+        f'Story: "{title}". {story[:600]}\n'
+        f"Below are {len(shown)} frames from public-domain archival film, numbered from 1. "
+        f"We are making a {n}-shot Short of RAW footage with no narration, so the shots must tell "
+        "the story on their own. Rank the most IMPORTANT moments: the key subject and action of "
+        "the story, striking or emotional moments, clear and well-exposed. Skip title cards, text, "
+        "black/blank frames, near-duplicates and anything unrelated to the story.\n"
+        "First write one line per frame: '<number>: <4-8 word description>, <score 1-10>'. "
+        f"Then a final line exactly 'TOP: <n1>, <n2>, ...' with the best {n} numbers, best first."
+    ]
+    for i, p in enumerate(shown, 1):
+        try:
+            parts += [f"Frame {i}:", types.Part.from_bytes(data=_preview(p), mime_type="image/jpeg")]
+        except Exception:
+            parts += [f"Frame {i}: (unreadable)"]
+    client = genai.Client(api_key=config.GEMINI_API_KEY,
+                          http_options=types.HttpOptions(timeout=config.VISION_TIMEOUT_MS * 2))
+    first = generate_script._WORKING_MODEL or config.GEMINI_MODEL
+    models = [first] + [m for m in [config.GEMINI_MODEL] + config.GEMINI_FALLBACK_MODELS if m != first]
+    for model in models:
+        try:
+            resp = client.models.generate_content(
+                model=model, contents=parts,
+                config=types.GenerateContentConfig(temperature=0.2, max_output_tokens=4096),
+            )
+            m = re.search(r"TOP:\s*([\d,\s]+)", resp.text or "", re.I)
+            if not m:
+                continue
+            picks = []
+            for tok in re.findall(r"\d+", m.group(1)):
+                k = int(tok) - 1
+                if 0 <= k < len(shown) and order[k] not in picks:
+                    picks.append(order[k])
+            if picks:
+                log.info("Gemini (%s) ranked %d key moments for the raw Short", model, len(picks))
+                return picks[:n]
+        except Exception as exc:
+            log.warning("Moment ranking with %s failed: %s", model, str(exc)[:150])
+    return None
+
+
+def caption_frames(paths: list[Path], title: str, story: str, year: str = "") -> list[str] | None:
+    """One short on-screen caption per frame (in order) for a narration-free Short: says what
+    the viewer is seeing and adds a fact or bit of context from the story, so every shot is
+    explained. None when Gemini is unavailable (the script's raw_cards are the fallback)."""
+    if not paths or not config.GEMINI_API_KEY:
+        return None
+    try:
+        from google import genai
+        from google.genai import types
+
+        from scripts import generate_script
+    except ImportError:
+        return None
+    parts: list = [
+        f'Story: "{title}" ({year}). {story[:1500]}\n'
+        f"These {len(paths)} frames are the shots of a narration-free Short of archival film, in "
+        "playing order. Write ONE on-screen caption per shot, 6-12 words, that tells the viewer "
+        "what they are looking at AND adds context from the story (who, where, why it mattered, "
+        "a number or consequence). Only describe what is really visible; never claim the frame "
+        "shows a specific named person or event unless the story makes it clear. Shot 1 sets the "
+        "scene (place and year). Plain words, no hashtags, no emojis, no quotes.\n"
+        f"Return exactly {len(paths)} lines: '<shot number>: <caption>'."
+    ]
+    for i, p in enumerate(paths, 1):
+        try:
+            parts += [f"Shot {i}:", types.Part.from_bytes(data=_preview(p), mime_type="image/jpeg")]
+        except Exception:
+            parts += [f"Shot {i}: (unreadable)"]
+    client = genai.Client(api_key=config.GEMINI_API_KEY,
+                          http_options=types.HttpOptions(timeout=config.VISION_TIMEOUT_MS * 2))
+    first = generate_script._WORKING_MODEL or config.GEMINI_MODEL
+    models = [first] + [m for m in [config.GEMINI_MODEL] + config.GEMINI_FALLBACK_MODELS if m != first]
+    for model in models:
+        try:
+            resp = client.models.generate_content(
+                model=model, contents=parts,
+                config=types.GenerateContentConfig(temperature=0.3, max_output_tokens=2048),
+            )
+            caps: dict[int, str] = {}
+            for line in (resp.text or "").splitlines():
+                m = re.match(r"\s*(?:shot\s*)?(\d+)\s*[:.)-]\s*(.+)", line, re.I)
+                if m:
+                    text = re.sub(r"[\"*#]", "", m.group(2)).strip()
+                    if 2 <= len(text.split()) <= 16:
+                        caps[int(m.group(1))] = text
+            out = [caps.get(i, "") for i in range(1, len(paths) + 1)]
+            if sum(1 for c in out if c) >= max(2, len(paths) - 1):
+                log.info("Gemini (%s) captioned %d raw shots", model, len(paths))
+                return out
+        except Exception as exc:
+            log.warning("Shot captions with %s failed: %s", model, str(exc)[:150])
+    return None

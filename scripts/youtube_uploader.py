@@ -270,6 +270,28 @@ def brand_channel() -> None:
     log.info("Channel description and keywords updated.")
 
 
+def post_comments(comments: dict[str, str]) -> list[str]:
+    """Post the channel's comment on each video that is public now. Returns the IDs done.
+    (YouTube's API cannot pin comments; pin them in YouTube Studio if you like.)"""
+    from googleapiclient.discovery import build
+
+    yt = build("youtube", "v3", credentials=load_credentials(), cache_discovery=False)
+    items = yt.videos().list(part="status", id=",".join(comments)).execute().get("items", [])
+    public = {it["id"] for it in items if it["status"]["privacyStatus"] == "public"}
+    done = []
+    for vid, text in comments.items():
+        if vid not in public:
+            continue
+        try:
+            yt.commentThreads().insert(part="snippet", body={"snippet": {
+                "videoId": vid, "topLevelComment": {"snippet": {"textOriginal": text[:9000]}}}}).execute()
+            log.info("Channel comment posted on https://youtu.be/%s", vid)
+            done.append(vid)
+        except Exception as exc:
+            log.warning("Comment on %s failed: %s", vid, str(exc)[:150])
+    return done
+
+
 def make_public(video_ids: list[str] | None = None, since_hours: float = 24) -> list[str]:
     """Switch videos to public: the given IDs, or this channel's private uploads
     from the last `since_hours` hours. Needs the youtube.force-ssl scope."""

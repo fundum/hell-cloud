@@ -242,6 +242,22 @@ def probe_duration(path_or_url: str | Path, timeout: float = 60) -> float:
         return 0.0
 
 
+def check_streams(path: Path, total: float, tolerance: float = 1.0) -> None:
+    """Last check before publishing: picture and sound must both run the full length.
+    (A bad join can leave a few seconds of picture under a full-length soundtrack.)"""
+    for kind in ("v:0", "a:0"):
+        proc = subprocess.run(
+            [ffprobe_bin(), "-v", "error", "-select_streams", kind, "-show_entries", "stream=duration",
+             "-of", "default=nw=1:nk=1", str(path)], capture_output=True, text=True, timeout=60)
+        try:
+            got = float(proc.stdout.strip().splitlines()[0])
+        except (ValueError, IndexError):
+            got = 0.0
+        if got < total - tolerance:
+            raise RuntimeError(f"{Path(path).name}: {'picture' if kind == 'v:0' else 'sound'} is "
+                               f"{got:.1f}s of {total:.1f}s; not publishing a broken video")
+
+
 def has_video_stream(path: Path) -> bool:
     try:
         proc = subprocess.run(

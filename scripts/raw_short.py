@@ -1,0 +1,267 @@
+"""Raw-footage Short: the day's key archival film moments, edited into a new piece.
+
+Built after the long video from the footage it already fetched (temp/media), so it costs no
+extra downloads. No voice-over, but it is not a re-upload: every shot gets a caption that
+explains what you see with context from the story (Gemini vision), shots are re-framed with
+slow push-in / pull-out moves, the opening moment freezes for a beat, an original piece of
+music (scripts/music.py) plays under the projector sound, and the closing question and
+'FULL VIDEO > DESCRIPTION & CHANNEL' end it.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import config  # noqa: E402
+from scripts.utils import check_streams, get_logger, probe_duration, read_json, run_ffmpeg  # noqa: E402
+
+log = get_logger("raw")
+
+
+def _films(manifest: dict) -> list[Path]:
+    """Distinct film clips (3 s or longer) in story order."""
+    assets = manifest.get("assets", {})
+    order = list(dict.fromkeys(a for seg in manifest.get("segments", []) for a in seg["assets"]))
+    films = [config.ROOT / assets[a]["file"] for a in order
+             if assets.get(a, {}).get("kind") == "video" and (config.ROOT / assets[a].get("file", "")).exists()]
+    return [f for f in films if (probe_duration(f) or 0) >= 3]
+
+
+def pick_cuts(manifest: dict, n: int, title: str, story: str) -> list[tuple[Path, float]]:
+    """The n most important moments as (clip, start second): Gemini ranks sampled frames from
+    every film clip; each cut starts just before its key frame. The strongest moment opens
+    the Short (hook), the rest follow in story order. Fallback: evenly spread clips."""
+    from scripts.vision import rank_frames
+
+    films = _films(manifest)[:config.RAW_MAX_SOURCE_CLIPS]
+    dur = config.RAW_CLIP_SECONDS
+    cands: list[tuple[int, float, Path]] = []      # (clip index, frame time, frame path)
+    for ci, src in enumerate(films):
+        length = probe_duration(src) or 0
+        for k, frac in enumerate((0.15, 0.45, 0.75)):
+            t = length * frac
+            frame = config.CLIPS_DIR / f"rawcand_{ci:02d}_{k}.jpg"
+            try:
+                run_ffmpeg(["-ss", f"{t:.2f}", "-i", src, "-frames:v", "1", "-q:v", "3",
+                            "-vf", "scale=480:-2", frame])
+                cands.append((ci, t, frame))
+            except RuntimeError:
+                pass
+    ranked = rank_frames([c[2] for c in cands], title, story, n * 2) if cands else None
+    cuts: list[tuple[int, float]] = []
+    if ranked:
+        for idx in ranked:
+            ci, t, _ = cands[idx]
+            length = probe_duration(films[ci]) or dur
+            start = min(max(0.0, t - dur * 0.35), max(0.0, length - dur - 0.2))
+            # one cut per clip unless it is a long film and the moments are far apart
+            if any(c == ci and abs(st - start) < dur * 1.5 for c, st in cuts):
+                continue
+            if sum(1 for c, _ in cuts if c == ci) >= 2:
+                continue
+            cuts.append((ci, start))
+            if len(cuts) >= n:
+                break
+    if len(cuts) < min(n, config.RAW_MIN_CLIPS):  # fallback: spread across the story
+        step = max(1, len(films) / max(1, n))
+        cuts = [(int(i * step), max(0.0, (probe_duration(films[int(i * step)]) or dur) * 0.3))
+                for i in range(min(n, len(films)))]
+    if not cuts:
+        return []
+    hook, rest = cuts[0], sorted(cuts[1:])
+    return [(films[ci], st) for ci, st in [hook] + rest]
+
+
+def build_ass(spec: dict, total: float, hook: str, cards: list[str], year: str,
+              card_times: list[tuple[float, float]], closing: dict | None = None,
+              closing_start: float | None = None) -> str:
+    from scripts.generate_voice import (_ass_escape, _ass_time, closing_events, end_line_events,
+                                        header_events)
+
+    W, H = spec["width"], spec["height"]
+    fs = spec["caption_font_size"]
+    head = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Card,{spec.get('caption_font', config.CAPTION_FONT)},{int(fs * 0.78)},&H00FFFFFF,&H00FFFFFF,{config.CAPTION_OUTLINE},{config.CAPTION_SHADOW},0,0,0,0,100,100,1,0,1,{spec['caption_outline']},3,2,{spec['caption_margin_lr'][0]},{spec['caption_margin_lr'][1]},{spec['caption_margin_v']},1
+Style: Title,{config.HEADER_FONT},{spec['title_font_size']},{config.TITLE_TEXT},{config.TITLE_TEXT},{config.TITLE_BOX},&H00000000,0,0,0,0,100,100,0.5,0,1,0,0,8,{spec['title_margin_lr']},{spec['title_margin_lr']},{spec['title_margin_v']},1
+Style: HeaderBox,{config.HEADER_FONT},10,{config.TITLE_BOX},{config.TITLE_BOX},{config.TITLE_BOX},&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: EndLine,{config.HEADER_FONT},{int(H * 0.03)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,1,0,3,{int(H * 0.008)},0,8,0,0,0,1
+Style: Closing,{config.HEADER_FONT},{int(H * 0.06)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0.5,0,1,3,0,8,0,0,0,1
+Style: Stamp,{config.HEADER_FONT},{int(H * 0.024)},&H003CC8FF,&H003CC8FF,&H00000000,&H64000000,0,0,0,0,100,100,3,0,1,3,0,8,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    lines, bottom = header_events(hook, spec, total + config.OUTRO_PAD)
+    stamp = f"REAL FOOTAGE \u00b7 {year}" if year else "REAL FOOTAGE"
+    lines.append(f"Dialogue: 3,{_ass_time(0)},{_ass_time(max(0.0, total - config.SHORT_END_LINE_SECONDS))},"
+                 f"Stamp,,0,0,0,,{{\\an8\\pos({W // 2},{bottom + int(H * 0.018)})\\fad(300,300)}}{stamp}")
+    if config.SHORT_END_LINE:
+        lines += end_line_events(spec, total, bottom)
+    if closing and closing_start is not None:
+        lines += closing_events(closing, spec, closing_start, total + config.OUTRO_PAD)
+    for text, (t0, t1) in zip(cards, card_times):
+        if not text:
+            continue
+        lines.append(f"Dialogue: 2,{_ass_time(t0)},{_ass_time(t1)},Card,,0,0,0,,"
+                     f"{{\\fad(250,250)\\c{config.CAPTION_COLORS[0]}}}{_ass_escape(text.upper())}")
+    return head + "\n".join(lines) + "\n"
+
+
+def mux(video: Path, total: float, out: Path, music: Path | None = None) -> None:
+    """Burn captions + vintage look; audio = original music + projector ambience."""
+    from scripts.render_video import pick_ambient
+
+    rel_subs = config.RAW_CAPTIONS_FILE.relative_to(config.ROOT).as_posix()
+    fonts = (config.ASSETS_DIR / "fonts").relative_to(config.ROOT).as_posix()
+    vf = f"[0:v]{config.VINTAGE_FILTER},subtitles='{rel_subs}':fontsdir='{fonts}',format=yuv420p[v]"
+    ambient = pick_ambient()
+    # fades, then the same loudness target as narrated videos (music-only is otherwise quiet)
+    fade = (f"afade=t=in:d=1.0,afade=t=out:st={max(0, total - 1.5):.2f}:d=1.5,"
+            f"{config.LOUDNORM},aresample=48000")
+    if music and ambient:
+        inputs = ["-i", video, "-i", music, "-stream_loop", "-1", "-i", ambient]
+        af = (f"[1:a]aformat=channel_layouts=mono,volume={config.RAW_MUSIC_DB}dB[m];"
+              f"[2:a]aformat=channel_layouts=mono,volume={config.RAW_AMBIENT_UNDER_MUSIC_DB}dB[p];"
+              f"[m][p]amix=inputs=2:duration=first:normalize=0,{fade}[a]")
+    elif music or ambient:
+        src = music or ambient
+        db = config.RAW_MUSIC_DB if music else config.RAW_AMBIENT_DB
+        inputs = ["-i", video] + ([] if music else ["-stream_loop", "-1"]) + ["-i", src]
+        af = f"[1:a]aformat=channel_layouts=mono,volume={db}dB,{fade}[a]"
+    else:  # silent track: YouTube handles videos without audio poorly
+        inputs = ["-i", video, "-f", "lavfi", "-t", f"{total:.3f}", "-i", "anullsrc=r=48000:cl=mono"]
+        af = "[1:a]anull[a]"
+    fmt = "short"
+    run_ffmpeg(inputs + [
+        "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
+        "-r", config.FPS, "-c:v", "libx264", "-preset", config.FINAL_PRESET, "-crf", config.FINAL_CRF,
+        "-maxrate", config.FINAL_MAXRATE[fmt], "-bufsize", f"{int(config.FINAL_MAXRATE[fmt][:-1]) * 2}M",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", config.AUDIO_BITRATE, "-ar", "48000",
+        "-movflags", "+faststart", out,
+    ])
+
+
+def _motion(src: Path, out: Path, dur: float, W: int, H: int, push: bool, freeze: float = 0.0) -> None:
+    """Re-frame a shot with a slow push-in (or pull-out); optionally freeze its last frame."""
+    z = config.RAW_ZOOM
+    k = f"(1+{z}*t/{dur})" if push else f"(1+{z}-{z}*t/{dur})"
+    # per-frame scale + centre crop at 2x size (smooth motion); unlike zoompan it keeps the
+    # clip's timestamps, which the crossfade join depends on
+    vf = (f"scale=w='trunc({W * 2}*{k}/2)*2':h='trunc({H * 2}*{k}/2)*2':eval=frame:flags=bilinear,"
+          f"crop={W * 2}:{H * 2},scale={W}:{H},setsar=1")
+    if freeze > 0:
+        vf += f",tpad=stop_mode=clone:stop_duration={freeze:.2f}"
+    run_ffmpeg(["-i", src, "-vf", vf + f",fps={config.FPS},format=yuv420p", "-an", "-c:v", "libx264",
+                "-preset", "veryfast", "-crf", "18", "-t", f"{dur + freeze:.3f}", out])
+
+
+def build(long_script: dict, out: Path) -> dict | None:
+    """Render the raw Short from the long video's footage. Returns its script dict, or None
+    when there is not enough film."""
+    from scripts.render_video import render_video_clip, xfade_join
+
+    manifest = read_json(config.MANIFEST_FILE) or {}
+    story = " ".join(str(long_script.get(k, "")) for k in ("hook", "description"))
+    cuts = pick_cuts(manifest, config.RAW_CLIPS, long_script.get("title", ""), story)
+    if len(cuts) < config.RAW_MIN_CLIPS:
+        log.warning("Raw Short skipped: only %d film moments available", len(cuts))
+        return None
+    from scripts.fact_check import verify
+    from scripts.music import compose
+    from scripts.vision import caption_frames
+
+    clips = [c for c, _ in cuts]
+    spec = config.FORMATS["short"]
+    W, H, T = spec["width"], spec["height"], 0.5
+    parts, durs, frames = [], [], []
+    for i, (src, start) in enumerate(cuts):
+        dur = config.RAW_CLIP_SECONDS
+        base = config.CLIPS_DIR / f"raw_{i:02d}_base.mp4"
+        part = config.CLIPS_DIR / f"raw_{i:02d}.mp4"
+        render_video_clip(src, base, dur, W, H, spec["fg_overscan"], start)
+        freeze = config.RAW_HOOK_FREEZE if i == 0 else 0.0
+        _motion(base, part, dur, W, H, push=i % 2 == 0, freeze=freeze)
+        frame = config.CLIPS_DIR / f"raw_{i:02d}_cap.jpg"
+        try:
+            run_ffmpeg(["-ss", f"{dur * 0.45:.2f}", "-i", base, "-frames:v", "1", "-q:v", "3",
+                        "-vf", "scale=540:-2", frame])
+            frames.append(frame)
+        except RuntimeError:
+            frames.append(None)
+        parts.append(part)
+        durs.append(dur + freeze)
+    joined, total = xfade_join(parts, durs, config.CLIPS_DIR / "raw_joined.mp4", "raw", T)
+    year = long_script.get("year", "")
+    story = " ".join(str(long_script.get(k, "")) for k in ("hook", "description"))
+    story += " " + " ".join(g.get("text", "") for g in long_script.get("narration_segments", []))
+    cards = None
+    if all(frames):
+        cards = caption_frames(frames, long_script.get("title", ""), story, year)
+    if cards:  # new text, so it is fact-checked like every script
+        try:
+            seen = verify({"title": long_script.get("title", ""), "year": year,
+                           "wikipedia_topics": long_script.get("wikipedia_topics"),
+                           "narration_segments": [{"text": c} for c in cards]}, "short")
+            cards = [g["text"] for g in seen["narration_segments"]]
+        except (ValueError, RuntimeError) as exc:
+            log.warning("Shot captions failed the fact check (%s); using the script's checked captions", exc)
+            cards = None
+    if not cards:  # fallback: the script's cards, from shot 2 on (the header opens)
+        cards = [""] + [c for c in long_script.get("raw_cards", []) if c]
+    cards = (cards + [""] * len(durs))[:len(durs)]
+    times, t = [], 0.0
+    for k, d in enumerate(durs):
+        times.append((t + 0.4, t + d - T - 0.1))
+        t += d - T
+    closing = long_script.get("closing_thought") or {}
+    closing_start = None
+    if closing.get("text"):
+        closing_start = times[-1][0]
+        cards[-1] = ""  # the closing question owns the last shot
+    hook = long_script.get("raw_hook") or long_script.get("screen_hook") or long_script.get("title", "")
+    config.RAW_CAPTIONS_FILE.write_text(
+        build_ass(spec, total, hook, cards, year, times, closing, closing_start), encoding="utf-8")
+    music = None
+    if config.RAW_MUSIC:
+        try:
+            music = compose(total + 1, long_script.get("topic_key", "story"),
+                            config.TEMP_DIR / "raw_music.m4a")
+        except Exception as exc:
+            log.warning("Music skipped: %s", exc)
+    mux(joined, total, out, music)
+    check_streams(out, total)
+    log.info("Raw Short rendered: %.1fs from %d clips -> %s", total, len(clips), out)
+    return {
+        "title": long_script.get("raw_title") or f"{long_script.get('year', '')} Raw Footage: {long_script.get('title', '')}"[:95],
+        "year": long_script.get("year", ""),
+        "theme": long_script.get("theme", ""),
+        "topic_key": f"{long_script.get('topic_key', 'story')}-raw",
+        "hook": hook,
+        "screen_hook": hook,
+        "thumbnail_text": hook,
+        "thumbnail_style": "curiosity",
+        "thumbnail_focus": long_script.get("thumbnail_focus", ""),
+        "closing_thought": long_script.get("closing_thought") or {},
+        "description": (f"Real archival film from {long_script.get('year') or 'the 1900s'}, edited by "
+                        f"{config.CHANNEL_NAME}: no voice-over, but every shot explained on screen, with "
+                        "an original music score. "
+                        + str(long_script.get("description", "")).split("\n")[0]
+                        + ("\n\nWhat you're seeing:\n" + "\n".join(f"\u2022 {c}" for c in cards if c)
+                           if any(cards) else "")
+                        + "\n\nMusic: an original score composed for this channel."),
+        "tags": ["real footage", "archival film", "old film", "history"] + list(long_script.get("tags", [])),
+        "captions": [c for c in cards if c],
+        "format": "short",
+        "clips": [str(c) for c in clips],
+    }

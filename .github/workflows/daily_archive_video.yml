@@ -59,7 +59,13 @@ jobs:
           ffmpeg -hide_banner -version | head -n 1
 
       - name: Install Python packages
-        run: pip install -r requirements.txt
+        # rembg pulls in plain opencv-python-headless, which shadows the contrib build
+        # (dnn_superres, for HD thumbnails): reinstall contrib last so it owns cv2.
+        run: |
+          pip install -r requirements.txt
+          pip uninstall -y opencv-python-headless opencv-python || true
+          pip install --force-reinstall --no-deps "opencv-contrib-python-headless>=4.8,<5"
+          python -c "import cv2; cv2.dnn_superres.DnnSuperResImpl_create(); print('cv2', cv2.__version__, 'superres ok')"
 
       - name: Cache the cut-out model (magazine thumbnails)
         uses: actions/cache@v4

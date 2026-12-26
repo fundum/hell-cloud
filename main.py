@@ -127,6 +127,40 @@ def build_description(script: dict, credit_lines: list[str], fmt: str,
     return text.replace("<", "").replace(">", "")[:4900]
 
 
+def channel_comment(script: dict) -> str:
+    """The channel's own first comment: the closing question/quote, inviting replies."""
+    ct = script.get("closing_thought") or {}
+    text = str(ct.get("text", "")).strip()
+    if not text:
+        return ""
+    if ct.get("type") == "quote" and ct.get("by"):
+        head = f"\u201c{text.strip(chr(34))}\u201d - {ct['by']}\n\nWhat does this make you feel?"
+    else:
+        head = f"\U0001F4AC {text}"
+    return (f"{head} Tell us below \U0001F447\n\nIf this took you back in time, subscribe for a "
+            f"new story from the 1900s every day. {config.CHANNEL_HASHTAG}")
+
+
+def post_channel_comments() -> None:
+    """Comment on recent uploads that have gone public since the last run (scheduled videos
+    are private at upload time, so comments wait a day). Marks them in history."""
+    history = read_json(config.HISTORY_FILE, default={"videos": []}) or {"videos": []}
+    todo = [v for v in history.get("videos", [])[-15:]
+            if v.get("video_id") and v.get("comment") and not v.get("commented") and not v.get("dry_run")]
+    if not todo:
+        return
+    from scripts import youtube_uploader
+    try:
+        done = youtube_uploader.post_comments({v["video_id"]: v["comment"] for v in todo})
+    except Exception as exc:
+        log.warning("Channel comments skipped: %s", exc)
+        return
+    for v in todo:
+        if v["video_id"] in done:
+            v["commented"] = True
+    write_json(config.HISTORY_FILE, history)
+
+
 def update_history(script: dict, fmt: str, video_id: str | None, dry_run: bool) -> None:
     history = read_json(config.HISTORY_FILE, default={"videos": []}) or {"videos": []}
     history.setdefault("videos", []).append({
@@ -138,6 +172,7 @@ def update_history(script: dict, fmt: str, video_id: str | None, dry_run: bool) 
         "format": fmt,
         "video_id": video_id,
         "dry_run": dry_run,
+        "comment": channel_comment(script) if video_id else "",
     })
     write_json(config.HISTORY_FILE, history)
     log.info("History updated (%d videos)", len(history["videos"]))
@@ -175,7 +210,10 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
     fmt = fmt or args.format
     theme = theme or args.theme
     log.info("=== 1/5 Script (%s%s) ===", fmt, f", theme {theme}" if theme else "")
-    script = generate_script.generate(fmt, mock=args.mock, theme=theme, stories=stories)
+    if getattr(args, "script", None):  # a hand-written / corrected script: same checks, no Gemini draft
+        script = generate_script.load(Path(args.script), fmt)
+    else:
+        script = generate_script.generate(fmt, mock=args.mock, theme=theme, stories=stories)
     log.info("=== 2/5 Voiceover ===")
     generate_voice.generate(script, fmt)
     log.info("=== 3/5 Archival media ===")
@@ -230,12 +268,54 @@ def daily_themes(plan: str, day: datetime) -> list[str]:
     return [themes[day.toordinal() % len(themes)]]
 
 
+def run_raw(args: argparse.Namespace, long_script: dict, publish_at: datetime | None = None) -> dict | None:
+    """Build (and upload) the raw-footage Short from the long video's footage still in temp/."""
+    from scripts import fetch_archive, raw_short, render_video
+
+    log.info("=== Raw-footage Short ===")
+    raw = raw_short.build(long_script, config.FINAL_VIDEO)
+    if not raw:
+        return None
+    manifest = read_json(config.MANIFEST_FILE) or {}
+    render_video.make_thumbnail(raw, manifest, "short", config.THUMBNAIL_FILE)
+    used = set(raw.pop("clips", []))
+    assets = {k: v for k, v in manifest.get("assets", {}).items()
+              if str(config.ROOT / v.get("file", "")) in used}
+    credits = fetch_archive.credit_lines(assets)
+    description = build_description(raw, credits, "short")
+    if long_script.get("video_id"):
+        description = f"\u25B6 Full story (8 min): https://youtu.be/{long_script['video_id']}\n\n{description}"
+    meta = {"title": raw["title"], "description": description, "tags": video_tags(raw), "format": "short",
+            "year": raw.get("year"), "theme": raw.get("theme"), "topic_key": raw["topic_key"],
+            "video": str(config.FINAL_VIDEO), "thumbnail": str(config.THUMBNAIL_FILE), "kind": "raw"}
+    write_json(config.METADATA_FILE, meta)
+    video_id = None
+    if args.dry_run:
+        log.info("Raw Short upload skipped (--dry-run): %s", raw["title"])
+    else:
+        from scripts import youtube_uploader
+
+        video_id = youtube_uploader.upload(config.FINAL_VIDEO, meta["title"], meta["description"], meta["tags"],
+                                           config.THUMBNAIL_FILE, args.privacy, publish_at=publish_at)
+        youtube_uploader.add_to_playlists(video_id, [config.PLAYLIST_RAW])
+        meta["video_id"] = video_id
+        if publish_at:
+            meta["publish_at"] = publish_at.isoformat()
+        write_json(config.METADATA_FILE, meta)
+    if not args.dry_run or args.record_dry_run:
+        update_history(raw, "short", video_id, args.dry_run)
+    raw["video_id"] = video_id
+    return raw
+
+
 def run_daily(args: argparse.Namespace) -> int:
     """focused (default): one Short + one long deep dive on the same story.
     variety: three Shorts (one per theme) + one long video with the three stories as chapters.
     A failed Short does not stop the rest."""
     done: list[dict] = []
     failures = 0
+    if not args.dry_run:
+        post_channel_comments()
     schedule = str(args.publish_schedule).strip().lower()
     run_day = datetime.now(timezone.utc) + timedelta(hours=config.PEAK_TIMEZONE_OFFSET_HOURS)
     run_midnight = (run_day.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -250,7 +330,7 @@ def run_daily(args: argparse.Namespace) -> int:
             return None
         now = datetime.now(timezone.utc)
         if schedule == "peak":
-            key = "long" if kind == "long" else f"short_{shorts_done + 1}"
+            key = kind if kind in ("long", "raw") else f"short_{shorts_done + 1}"
             hours = config.PEAK_SLOTS.get(key)
             if hours is None:
                 return None
@@ -293,7 +373,15 @@ def run_daily(args: argparse.Namespace) -> int:
         archive_outputs("long_full_story" if len(themes) == 1 else "long_compilation")
     except Exception as exc:
         failures += 1
+        long_script = None
         log.exception("Long-form video failed: %s", exc)
+    if long_script and config.RAW_SHORT and len(themes) == 1:
+        try:  # third video: the story's key film moments, no narration
+            run_raw(args, long_script, publish_at=slot("raw", len(themes) + 1))
+            archive_outputs("short_raw")
+        except Exception as exc:
+            failures += 1
+            log.exception("Raw-footage Short failed: %s", exc)
     log.info("Daily batch finished: %d Shorts, %d failure(s)", len(done), failures)
     return 0 if failures == 0 else (2 if failures < len(themes) + 1 else 1)
 
@@ -310,6 +398,7 @@ def main() -> int:
     ap.add_argument("--theme", choices=list(config.THEMES), default=None, help="force a theme (single video)")
     ap.add_argument("--publish-schedule", default=config.PUBLISH_SCHEDULE,
                     help="daily batch: 'peak' (peak-hour slots), hours between videos, or 0 (all at once)")
+    ap.add_argument("--script", metavar="FILE", help="single video: use this script JSON (still fact-checked)")
     ap.add_argument("--daily", action="store_true",
                     help="daily batch: 1 Short + its full-story long video (DAILY_PLAN=variety: 3 Shorts + 1 long)")
     args = ap.parse_args()

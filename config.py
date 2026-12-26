@@ -34,6 +34,7 @@ HISTORY_FILE = STATE_DIR / "history.json"
 SCRIPT_FILE = TEMP_DIR / "script.json"
 VOICE_FILE = TEMP_DIR / "voice.mp3"
 CAPTIONS_FILE = TEMP_DIR / "captions.ass"
+RAW_CAPTIONS_FILE = TEMP_DIR / "raw_captions.ass"
 TIMING_FILE = TEMP_DIR / "voice_timing.json"
 MANIFEST_FILE = MEDIA_DIR / "manifest.json"
 CREDITS_FILE = OUTPUT_DIR / "credits.txt"
@@ -63,6 +64,7 @@ CHANNEL_DESCRIPTION = (
 )
 # Playlists each video is added to (created automatically if missing).
 PLAYLIST_SHORTS = "1900s in 60 Seconds"
+PLAYLIST_RAW = "Real Footage: The 1900s, Explained"
 PLAYLIST_LONG = "Full Stories: Back to the 1900s"
 PLAYLIST_BY_THEME = {
     "voices_everyday_life": "Everyday Life in the 1900s",
@@ -147,6 +149,12 @@ GEMINI_FALLBACK_MODELS = [
 GEMINI_TEMPERATURE = 1.0
 GEMINI_MAX_RETRIES = 3          # per model, for 429/5xx
 HISTORY_PROMPT_LIMIT = 80       # most recent titles shown to Gemini
+# Fact check every script before it is rendered (scripts/fact_check.py).
+FACT_CHECK = os.getenv("FACT_CHECK", "true").lower() == "true"
+FACT_CHECK_REQUIRED = os.getenv("FACT_CHECK_REQUIRED", "true").lower() == "true"  # no check -> no publish
+FACT_CHECK_GROUNDED = os.getenv("FACT_CHECK_GROUNDED", "true").lower() == "true"  # Google Search grounding
+FACT_CHECK_TIMEOUT_MS = 120_000
+FACT_CHECK_ROUNDS = 3           # check, correct, re-check
 
 # ---------------------------------------------------------------------------
 # Output formats
@@ -155,8 +163,8 @@ FORMATS = {
     "short": {
         "width": 1080,
         "height": 1920,
-        "words": (90, 110),           # ~35-42 s: higher completion and replay rate
-        "segments": (4, 6),
+        "words": (100, 200),          # content decides: ~40 s for a simple story, up to ~1:30 for a rich one
+        "segments": (4, 8),
         "shot_max": 4.0,              # seconds per visual before cutting (long enough to watch)
         "crossfade": 0.4,             # snappier transitions for Shorts
         "fg_overscan": 1.45,          # fit-in-frame scale for mismatched aspect
@@ -249,7 +257,7 @@ VIDEO_CLIP_SECONDS = 24            # length trimmed from remote archival films
 # One downloaded clip feeds several shots (cut from different points in the clip).
 SHOTS_PER_CLIP = 4                 # cuts planned per clip when footage is plentiful
 MAX_CLIP_CUTS = 6                  # a clip may be reused this often before any photo is used
-MAX_VIDEOS = {"short": int(os.getenv("MAX_VIDEOS_SHORT", "16")),
+MAX_VIDEOS = {"short": int(os.getenv("MAX_VIDEOS_SHORT", "22")),
               "long": int(os.getenv("MAX_VIDEOS_LONG", "50"))}
 REMOTE_TRIM_TIMEOUT = 150          # seconds for ffmpeg to grab a remote clip
 SEARCH_RESULTS_PER_QUERY = 12
@@ -304,6 +312,9 @@ STILL_SUPERSAMPLE = 2              # render stills at 2x to avoid zoompan jitter
 OUTRO_PAD = 1.0                    # seconds of picture after narration ends
 VINTAGE_FILTER = "eq=saturation=0.82:contrast=1.05:gamma=0.98,vignette=PI/5,noise=alls=4:allf=t"
 AMBIENT_VOLUME_DB = -24
+NARRATION_MUSIC = os.getenv("NARRATION_MUSIC", "true").lower() == "true"  # original score under the voice
+NARRATION_MUSIC_DB = -12           # ~-20 dB under the voice: felt, not heard over the words
+CHAPTER_BADGE_SECONDS = 5.0        # long videos: "1956 | CHAPTER" lower-third at each chapter
 CLIP_PRESET = "veryfast"
 CLIP_CRF = 16
 FINAL_PRESET = os.getenv("FINAL_PRESET", "veryfast")
@@ -366,8 +377,33 @@ FONT_CANDIDATES_BOLD = [
 # YouTube
 # ---------------------------------------------------------------------------
 YOUTUBE_PRIVACY = os.getenv("YOUTUBE_PRIVACY", "public")
-SHORT_END_LINE = "FULL STORY \u25B6 ON OUR CHANNEL"   # shown at the end of each Short ("" = off)
-SHORT_END_LINE_SECONDS = 3.0
+# Shown under the header for the last seconds of each Short ("" = off; "\n" = new line).
+# YouTube makes links in Shorts descriptions non-clickable, so the channel is named too.
+SHORT_END_LINE = "FULL VIDEO \u25B6 DESCRIPTION & CHANNEL\nSUBSCRIBE FOR MORE 1900s"
+SHORT_END_LINE_SECONDS = 4.5
+# Long videos: a warm subscribe invite after the channel line (segment 2) and a sign-off.
+LONG_SUBSCRIBE_LINE = ("If you love travelling back in time with us, subscribe, "
+                       "so you never miss a journey.")
+LONG_SIGN_OFF = ("If this took you back in time, subscribe, tell us what you think in the "
+                 "comments, and come back to the 1900s with us tomorrow.")
+SUBSCRIBE_BADGE = "\u25B6 SUBSCRIBE \u00B7 BACK TO THE 1900s"   # on screen as each invite is spoken
+SUBSCRIBE_BADGE_SECONDS = 6.0
+# Spoken by every narrated Short after its emotional closing line.
+SHORT_SIGN_OFF = ("The full story is in the description and on our channel. Subscribe, "
+                  "and come back to the 1900s with us.")
+# Real-footage Short (daily, after the long video): key film moments, edited with captions
+# that explain every shot and original music; no voice-over.
+RAW_SHORT = os.getenv("RAW_SHORT", "true").lower() == "true"
+RAW_CLIPS = 7                      # shots in the raw Short
+RAW_MIN_CLIPS = 4                  # fewer film moments than this -> skip the raw Short
+RAW_CLIP_SECONDS = 5.5             # long enough to watch, short enough to keep pace
+RAW_MAX_SOURCE_CLIPS = 10          # film clips sampled for key moments (3 frames each)
+RAW_AMBIENT_DB = -14               # projector ambience when there is no music
+RAW_MUSIC = os.getenv("RAW_MUSIC", "true").lower() == "true"   # original score (scripts/music.py)
+RAW_MUSIC_DB = -6
+RAW_AMBIENT_UNDER_MUSIC_DB = -20
+RAW_ZOOM = 0.08                    # slow push-in / pull-out per shot (8%)
+RAW_HOOK_FREEZE = 1.2              # the opening moment freezes for a beat (s)
 # Daily batch publishing (YouTube scheduled publishing).
 # "peak" = fixed peak-hour slots below; a number = that many hours between videos;
 # "0" = everything public as soon as it uploads.
@@ -381,6 +417,7 @@ PEAK_SLOTS_BY_PLAN = {
     "focused": {
         "long":    24.5,   # 12:30 AM IST - 2:00 PM US Eastern weekday peak for long videos
         "short_1": 28.5,   # 4:30 AM IST  - 6:00 PM US Eastern evening peak; the full video is already live
+        "raw":     31.0,   # 7:00 AM IST  - 8:30 PM US Eastern prime time: the raw-footage Short
     },
     "variety": {
         "short_1": 19.0,   # 7:00 PM IST  - India evening peak / 8:30 AM US Eastern
