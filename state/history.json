@@ -79,6 +79,26 @@
       "format": "long",
       "video_id": "sBKXEfT9WLw",
       "dry_run": false
+    },
+    {
+      "date": "2026-12-26",
+      "title": "1956: The Family That Ate Lunch While Their Car Drove Itself",
+      "topic_key": "1956-firebird-self-driving-car",
+      "year": "1956",
+      "theme": "wait_that_was_real",
+      "format": "short",
+      "video_id": "2vHX1plDuSg",
+      "dry_run": false
+    },
+    {
+      "date": "2026-12-26",
+      "title": "1956: The Day General Motors Built a Hands-Free Highway",
+      "topic_key": "1956-firebird-self-driving-car-full",
+      "year": "1956",
+      "theme": "wait_that_was_real",
+      "format": "long",
+      "video_id": "lAYA0JzMIJI",
+      "dry_run": false
     }
   ]
 }
