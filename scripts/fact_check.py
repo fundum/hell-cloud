@@ -53,8 +53,9 @@ HOW TO JUDGE:
 - If the references support a claim, or don't mention it and it is a plausible side detail,
   leave it alone. NEVER replace a claim with a different fact from memory: when a specific
   detail looks doubtful and the references can't settle it, soften or remove it.
-- If the CENTRAL claim of the story is not supported by the references and is not widely
-  known history, the story is unsupported: reject it.
+- If no sentence in the references documents the CENTRAL claim itself, the story is
+  unsupported: reject it. An article on the general subject (electricity, railways, cinema)
+  does not prove that one particular house, train or show existed.
 
 WHAT NOT TO CHECK (storytelling, leave alone):
 - Sensory atmosphere and scene-setting ("imagine the smell of coal smoke"), emotional
@@ -70,7 +71,13 @@ VERDICT:
   happen, happened decades differently, or the promised footage cannot exist).
 
 Return ONLY a JSON object:
-{"verdict": "pass" | "fixed" | "reject",
+{"central_claim": str,   (the event the TITLE is about: who/what, where, when)
+ "evidence": str,        (ONE sentence copied word for word from the REFERENCES that documents that
+                          same specific event, person, object or place - not just the general topic;
+                          "" when there is none)
+ "evidence_names": [str, ...],  (the proper names, places or objects that appear in BOTH the script
+                          and that sentence)
+ "verdict": "pass" | "fixed" | "reject",
  "issues": [{"claim": str, "problem": str, "fix": str, "severity": "major" | "minor"}],
  "corrections": {
    "title": str, "year": str, "hook": str, "screen_hook": str, "thumbnail_text": str,
@@ -85,14 +92,22 @@ Do not list claims that are correct.
 """
 
 
+_WIKI_CACHE: dict[str, dict] = {}
+
+
 def _wiki(**params) -> dict:
-    """One Wikipedia API call; waits and retries when it throttles us."""
-    for attempt in range(4):
+    """One Wikipedia API call (cached); waits as long as asked when it throttles us."""
+    key = json.dumps(params, sort_keys=True)
+    if key in _WIKI_CACHE:
+        return _WIKI_CACHE[key]
+    for attempt in range(5):
         r = http().get("https://en.wikipedia.org/w/api.php", params={"action": "query", "format": "json", **params},
                        timeout=20)
         if r.status_code == 200:
-            return r.json().get("query", {})
-        time.sleep(3 * (attempt + 1))
+            _WIKI_CACHE[key] = r.json().get("query", {})
+            return _WIKI_CACHE[key]
+        asked = r.headers.get("Retry-After", "")
+        time.sleep(min(30, int(asked)) + 1 if asked.isdigit() else 5 * (attempt + 1))
     raise RuntimeError(f"HTTP {r.status_code}")
 
 
@@ -101,25 +116,31 @@ def references(script: dict) -> str:
     names = [str(t) for t in script.get("wikipedia_topics") or [] if str(t).strip()][:4]
     title = re.sub(r"^[^:]{0,20}:\s*", "", str(script.get("title", "")))
     found: list[str] = []
-    for q in names + [title] + [str(x) for x in (script.get("search_queries") or [])[:2]]:
-        if len(found) >= 5:
+    failed = 0
+    extra = [] if names else [str(x) for x in (script.get("search_queries") or [])[:2]]
+    for q in names + [title] + extra:
+        if len(found) >= 4:
             break
         try:
             for hit in _wiki(list="search", srsearch=q, srlimit=2).get("search", [])[: 1 if q in names else 2]:
                 if hit["title"] not in found:
                     found.append(hit["title"])
         except Exception as exc:
+            failed += 1
             log.warning("Wikipedia search failed: %s", str(exc)[:120])
     out = []
-    for t in found[:5]:
+    for t in found[:4]:
         try:
             pages = _wiki(prop="extracts", explaintext=1, redirects=1, titles=t).get("pages", {})
             for page in pages.values():
                 if page.get("extract"):
                     out.append(f"## {page['title']}\n{page['extract'][:14000]}")
         except Exception as exc:
+            failed += 1
             log.warning("Wikipedia article failed: %s", str(exc)[:120])
-    log.info("Fact-check references: %s", ", ".join(found[:5]) or "none found")
+    log.info("Fact-check references: %s", ", ".join(found[:4]) or "none found")
+    if failed and len(out) < 2:   # an outage is not evidence against a story
+        raise RuntimeError("the reference articles could not be loaded")
     return "\n\n".join(out)
 
 
@@ -135,7 +156,7 @@ def _payload(script: dict) -> str:
     return json.dumps(keep, ensure_ascii=False, indent=1)
 
 
-def _ask(prompt: str) -> dict:
+def _ask(prompt: str, valid=lambda d: d.get("verdict") in ("pass", "fixed", "reject")) -> dict:
     """One fact-check call: grounded with Google Search first, plain JSON as the fallback."""
     from google import genai
     from google.genai import types
@@ -159,8 +180,9 @@ def _ask(prompt: str) -> dict:
             try:
                 resp = client.models.generate_content(model=model, contents=prompt, config=cfg)
                 data = generate_script._parse_json(resp.text or "")
-                if data.get("verdict") in ("pass", "fixed", "reject"):
-                    log.info("Fact check by %s (%s): %s", model, name, data["verdict"])
+                if valid(data):
+                    data["_grounded"] = name == "grounded"
+                    log.info("Fact check by %s (%s): %s", model, name, data.get("verdict", "second opinion"))
                     return data
                 raise ValueError(f"no verdict in {str(resp.text)[:120]}")
             except Exception as exc:
@@ -170,6 +192,73 @@ def _ask(prompt: str) -> dict:
                 if quota and name == "plain":
                     break                             # this model is out for today
     raise RuntimeError(f"fact check unavailable: {last}")
+
+
+def _supported(data: dict, script: dict, refs: str) -> bool:
+    """The quoted evidence must really be in the articles and name something from the story."""
+    norm = lambda t: re.sub(r"[^a-z0-9]+", " ", str(t).lower()).strip()
+    quote, hay = norm(data.get("evidence")), norm(refs)
+    if data.get("_grounded"):                      # found through Google Search instead
+        return len(quote) > 20
+    words = quote.split()
+    runs = [" ".join(words[i:i + 5]) for i in range(len(words) - 4)]
+    if not any(r in hay for r in runs):
+        log.info("  quoted evidence is not in the articles: %r", str(data.get("evidence", ""))[:200])
+        return False
+    told = set(norm(_payload(script)).split())
+    names = {norm(w) for w in re.findall(r"\b[A-Z][\w'-]{2,}", str(data.get("evidence", "")))[0:]}
+    names |= {w for n in data.get("evidence_names") or [] for w in norm(n).split() if len(w) > 2}
+    generic = set("the and this that these those his her its their was were for from with united states america american "
+                  "americans new york london england english britain british europe european january february march "
+                  "april may june july august september october november december first world war electric electricity "
+                  "home homes house".split())
+    shared = (names & told & set(words)) - generic
+    if not shared:
+        log.info("  the evidence names nothing from the story: %r", str(data.get("evidence", ""))[:200])
+    return bool(shared)
+
+
+JUDGE = """A fact-checker wants to change some wording in a history script. Small models often
+"correct" things that were right, so check each change against the REFERENCES.
+For every pair, find the sentences in the references about that exact detail (search for the
+names and numbers of BOTH versions) and answer:
+- "old": the references support the OLD wording, or support both, or the change is not needed
+- "new": the references clearly support the NEW wording and contradict the OLD one
+- "neither": the references settle neither version
+Return ONLY JSON: {"answers": [{"id": int, "quote": str (the deciding sentence, copied), "answer": "old" | "new" | "neither"}]}
+"""
+
+
+def _second_opinion(script: dict, corr: dict, refs: str) -> dict:
+    """Keep only the corrections the references really support."""
+    segs = script.get("narration_segments", [])
+    pairs: list[tuple[str, object, str, str]] = []
+    for k in TEXT_FIELDS:
+        if isinstance(corr.get(k), str) and corr[k].strip() and corr[k].strip() != str(script.get(k, "")).strip():
+            pairs.append(("field", k, str(script.get(k, "")), corr[k]))
+    for s in corr.get("segments") or []:
+        if str(s.get("index", "")).isdigit() and int(s["index"]) < len(segs) and s.get("text"):
+            old = segs[int(s["index"])].get("text", "")
+            if old.strip() != str(s["text"]).strip():
+                pairs.append(("segment", int(s["index"]), old, str(s["text"])))
+    if not pairs or not refs:
+        return corr
+    listing = "\n".join(f"id {i}\n  OLD: {o}\n  NEW: {n}" for i, (_, _, o, n) in enumerate(pairs))
+    data = _ask(f"{JUDGE}\nREFERENCES:\n{refs}\n\nCHANGES:\n{listing}", lambda d: isinstance(d.get("answers"), list))
+    answers = {int(a["id"]): a.get("answer") for a in data["answers"] if str(a.get("id", "")).isdigit()}
+    facts = lambda t: set(re.findall(r"\b(?:[A-Z][a-z]+|\d[\d,.]*)\b", t))
+    out = {k: v for k, v in corr.items() if k not in TEXT_FIELDS and k != "segments"}
+    out["segments"] = []
+    for i, (kind, key, old, new) in enumerate(pairs):
+        ans = answers.get(i, "old")
+        # nothing settles it: only accept wording that is softer, never a different fact
+        ok = ans == "new" or (ans == "neither" and not facts(new) - facts(old))
+        log.info("  %s correction to %s %s", "accepted" if ok else "refused", kind, key)
+        if ok and kind == "field":
+            out[key] = new
+        elif ok:
+            out["segments"].append({"index": key, "text": new})
+    return out
 
 
 def _apply(script: dict, corr: dict) -> dict:
@@ -209,15 +298,23 @@ def verify(script: dict, fmt: str) -> dict:
             for it in issues:
                 log.info("  fact issue (%s): %s -> %s", it.get("severity", "?"),
                          str(it.get("claim", ""))[:90], str(it.get("fix", ""))[:90])
+            if data["verdict"] == "pass" and refs:
+                if not _supported(data, script, refs):
+                    raise FactCheckRejected("no source documents this story: " + str(data.get("central_claim", ""))[:160])
+                log.info("  evidence: %s", str(data.get("evidence", ""))[:160])
             if data["verdict"] == "pass":
                 break
             if data["verdict"] == "reject":
                 why = "; ".join(str(it.get("problem", "")) for it in issues)[:300] or "false premise"
                 raise FactCheckRejected(f"fact check rejected the story: {why}")
-            if rnd == config.FACT_CHECK_ROUNDS and any(it.get("severity") == "major" for it in issues):
+            corr = _second_opinion(script, data.get("corrections") or {}, refs)
+            if not any(corr.get(k) for k in TEXT_FIELDS + ("segments",)):
+                log.info("Fact check: no change was needed after a second look")
+                break
+            script, fixed = _apply(script, corr), True
+        else:
+            if any(it.get("severity") == "major" for it in issues):
                 raise FactCheckRejected("fact check still found major errors after corrections")
-            script, fixed = _apply(script, data.get("corrections") or {}), True
-            log.info("Fact check applied %d correction(s)", len(issues))
         script["fact_check"] = {"verdict": "fixed" if fixed else "pass", "rounds": rnd}
         return script
     except FactCheckRejected:

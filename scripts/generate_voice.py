@@ -86,22 +86,36 @@ def _norm(s: str) -> str:
 
 
 def attach_punctuation(words: list[dict], text: str) -> list[dict]:
-    """Replace edge-tts word texts with the original tokens (keeps punctuation)."""
+    """Replace edge-tts word texts with the original tokens (keeps punctuation) and put back
+    words it sends no timing for: numbers, so every spoken year would miss its caption."""
     tokens = text.split()
-    ptr = 0
+    ptr, end, unmatched = 0, 0.1, False
+    out: list[dict] = []
     for w in words:
         nw = _norm(w["text"])
-        for j in range(ptr, min(ptr + 4, len(tokens))):
+        for j in range(ptr, min(ptr + 6, len(tokens))):
             nt = _norm(tokens[j])
             if nt and (nt == nw or nt.startswith(nw) or nw.startswith(nt)):
+                lost = [t for t in tokens[ptr:j] if _norm(t)]
+                if lost and not unmatched and w["start"] - end > 0.12 * len(lost):
+                    d = (w["start"] - end) / len(lost)
+                    out += [{"text": t, "start": end + k * d, "end": end + (k + 1) * d} for k, t in enumerate(lost)]
                 # glue punctuation-only tokens (e.g. dashes) skipped in between
                 w["text"] = tokens[j]
                 ptr = j + 1
                 while ptr < len(tokens) and not _norm(tokens[ptr]):
                     w["text"] += " " + tokens[ptr]
                     ptr += 1
+                unmatched = False
                 break
-    return words
+        else:
+            unmatched = True
+        out.append(w)
+        end = w["end"]
+    lost = [t for t in tokens[ptr:] if _norm(t)]
+    if out and lost and not unmatched and len(lost) <= 3:      # a sentence that ends in a year
+        out += [{"text": t, "start": end + k * 0.45, "end": end + (k + 1) * 0.45} for k, t in enumerate(lost)]
+    return out
 
 
 # ---------------------------------------------------------------------------

@@ -945,8 +945,9 @@ def render(fmt: str | None = None) -> Path:
             if a["kind"] == "video":
                 length = a.get("_len") or probe_duration(src)
                 a["_len"] = length
-                start = clip_cursor.get(aid, 0.0)
-                if start + dur > length:
+                planned = (seg.get("starts") or [])[j:j + 1]
+                start = planned[0] if planned and planned[0] is not None else clip_cursor.get(aid, 0.0)
+                if start + dur > length + 0.3:
                     start = 0.0 if dur >= length else (start + dur) % max(0.1, length - dur)
                 clip_cursor[aid] = start + dur
                 render_video_clip(src, out, dur, W, H, spec["fg_overscan"], start)

@@ -91,14 +91,14 @@ _STOP = {"the", "and", "from", "with", "of", "in", "on", "a", "an", "at", "to", 
          "seen", "view", "old", "vintage", "film", "footage", "photo", "early", "first"}
 
 
-def relevant(query: str, *texts: str) -> bool:
-    """True if the result shares at least one meaningful word with the query
+def relevant(query: str, *texts: str, need: int = 1) -> bool:
+    """True if the result shares at least `need` meaningful words with the query
     (stops loose full-text matches like an unrelated 1940 film for 'Earth from Apollo')."""
     words = {w for w in re.findall(r"[a-z]+", query.lower()) if len(w) > 2 and w not in _STOP}
     if not words:
         return True
     hay = " ".join(t for t in texts if t).lower()
-    return any(re.search(rf"\b{re.escape(w)}", hay) for w in words)
+    return sum(1 for w in words if re.search(rf"\b{re.escape(w)}", hay)) >= min(need, len(words))
 
 
 def simplify(query: str) -> str:
@@ -201,9 +201,11 @@ def resolve_nasa(c: Candidate) -> str:
 # ---------------------------------------------------------------------------
 # Internet Archive (Prelinger, newsreels, 78s ...)
 # ---------------------------------------------------------------------------
-def _archive_query(query: str, kind: str, trusted: bool) -> list[dict]:
+def _archive_query(query: str, kind: str, trusted: bool, years: tuple[int, int] | None = None) -> list[dict]:
     mediatype = "movies" if kind == "video" else "image"
     q = f"({query}) AND mediatype:{mediatype}"
+    if years:
+        q += f" AND year:[{years[0]} TO {years[1]}] AND licenseurl:*"
     if trusted:
         space = any(k in query.lower() for k in config.SPACE_KEYWORDS)
         cols = [c for c in config.ARCHIVE_TRUSTED_COLLECTIONS if space or c != "nasa"]
@@ -225,12 +227,12 @@ def _first(v) -> str:
     return str(v or "")
 
 
-def search_archive(query: str, kind: str) -> list[Candidate]:
+def search_archive(query: str, kind: str, years: tuple[int, int] | None = None) -> list[Candidate]:
     """Trusted public-domain collections first; open search (licence-checked) as fallback.
     Items in trusted collections still need a clear licence on the item itself, checked
     again when resolving."""
-    docs = _archive_query(query, kind, trusted=True)
-    if len(docs) < 3 and (kind == "image" or config.ARCHIVE_OPEN_VIDEO_SEARCH):
+    docs = _archive_query(query, kind, trusted=True, years=years)
+    if not years and len(docs) < 3 and (kind == "image" or config.ARCHIVE_OPEN_VIDEO_SEARCH):
         seen = {d.get("identifier") for d in docs}
         docs += [d for d in _archive_query(query, kind, trusted=False) if d.get("identifier") not in seen]
     out = []
@@ -255,7 +257,9 @@ def search_archive(query: str, kind: str) -> list[Candidate]:
             provider="archive", kind=kind, title=title[:160],
             source_url=config.ARCHIVE_DETAILS_URL.format(identifier=ident),
             license=f"{lic} ({_first(doc.get('licenseurl'))})" if lic else "",
-            author=_first(doc.get("creator"))[:120], extra={"identifier": ident},
+            author=_first(doc.get("creator"))[:120],
+            extra={"identifier": ident, "text": " ".join(
+                [title, _first(doc.get("subject")), _first(doc.get("description"))[:800]])},
         ))
     return out
 
@@ -400,14 +404,15 @@ def _normalise_image(src: Path, dest: Path) -> bool:
             src.unlink(missing_ok=True)
 
 
-def _remote_trim(url: str, dest: Path, known_duration: float = 0.0) -> bool:
-    """Grab a short silent clip from a remote film without downloading all of it."""
+def _remote_trim(url: str, dest: Path, known_duration: float = 0.0, at: float = 0.2) -> bool:
+    """Grab a short silent clip from a remote film without downloading all of it.
+    at: where to start, as a fraction of the film's length."""
     dur = known_duration or probe_duration(url, timeout=45)
     clip = config.VIDEO_CLIP_SECONDS
     if dur and dur < 3:
         return False
     # skip title cards / leaders: start ~20% in
-    start = max(0.0, min(dur * 0.2, dur - clip - 1)) if dur else 5.0
+    start = max(0.0, min(dur * at, dur - clip - 1)) if dur else 5.0
     cmd = [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-y",
            "-rw_timeout", "30000000", "-user_agent", config.USER_AGENT,
            "-ss", f"{start:.2f}", "-i", url, "-t", str(clip), "-an",
@@ -507,16 +512,95 @@ class Fetcher:
                 path = materialize(c, f"{c.provider}_{c.ident}")
                 if path:
                     rec = asdict(c)
-                    rec.update(id=c.ident, file=str(path.relative_to(config.ROOT)).replace("\\", "/"),
-                               uses=0)
-                    self.assets[c.ident] = rec
-                    got.append(c.ident)
-                    if kind == "video":
-                        self.videos += 1
+                    rec["id"] = c.ident
+                    got.append(self._add(rec, path, True))
                     log.info("    + %s [%s] %s", c.kind, c.license[:30], c.title[:60])
             if len(got) >= want:
                 break
         return got
+
+
+    def _add(self, rec: dict, path: Path, topic: bool) -> str:
+        rec.update(file=str(path.relative_to(config.ROOT)).replace("\\", "/"), uses=0, topic=topic,
+                   length=round(probe_duration(path), 2) if rec["kind"] == "video" else 0)
+        self.assets[rec["id"]] = rec
+        self.videos += rec["kind"] == "video"
+        return rec["id"]
+
+    def more_parts(self, want: int, max_videos: int) -> list[str]:
+        """Other parts of the long films already found for this story, spread across films."""
+        got: list[str] = []
+        films = [a for a in self.assets.values() if a["kind"] == "video" and a.get("topic")
+                 and not a.get("part") and a["provider"] == "archive"
+                 and float((a.get("extra") or {}).get("duration") or 0) >= config.FILM_PART_MIN_SECONDS]
+        for n, at in enumerate(config.FILM_PARTS, 2):
+            for a in films:
+                if len(got) >= want or self.videos >= max_videos or self.out_of_time:
+                    return got
+                key = f"{a['id']}p{n}"
+                if key in self.tried:
+                    continue
+                self.tried.add(key)
+                dest = config.MEDIA_DIR / f"{a['provider']}_{key}.mp4"
+                if _remote_trim(a["media_url"], dest, float(a["extra"]["duration"]), at):
+                    got.append(self._add({**a, "id": key, "part": n}, dest, True))
+                    log.info("    + part %d of %s", n, a["title"][:60])
+        return got
+
+    def era_film(self, words: list[str], years: tuple[int, int], want: int, max_videos: int) -> list[str]:
+        """Real film of the same years showing what is being talked about (street, kitchen, train)."""
+        got: list[str] = []
+        for w in words:
+            key = ("era", w, years)
+            if key not in self.cache:
+                try:
+                    self.cache[key] = search_archive(w, "video", years)
+                except Exception as exc:
+                    log.warning("era film search failed for %r: %s", w, exc)
+                    self.cache[key] = []
+                log.info("  era film  %-14r %d-%d -> %d licensed hits", w, *years, len(self.cache[key]))
+            for c in self.cache[key]:
+                if len(got) >= want or self.videos >= max_videos or self.out_of_time:
+                    return got
+                if c.ident in self.tried:
+                    continue
+                self.tried.add(c.ident)
+                path = materialize(c, f"{c.provider}_{c.ident}")
+                if path:
+                    rec = asdict(c)
+                    rec["id"] = c.ident
+                    got.append(self._add(rec, path, False))
+                    log.info("    + era film [%s] %s", c.license[:30], c.title[:60])
+                    break                              # one film per word: variety
+        return got
+
+
+def era_years(script: dict) -> tuple[int, int]:
+    """The years whose everyday film fits this story (wider where little film survives)."""
+    m = re.search(r"(19\d\d)", f"{script.get('year', '')} {script.get('title', '')}")
+    y = int(m.group(1)) if m else 1950
+    return (1895, 1922) if y < 1920 else (max(1910, y - 6), min(1999, y + 6))
+
+
+def story_films(script: dict) -> int:
+    """How many licensed films really are about this story (a quick check before the voice is
+    recorded; titles or descriptions must share two words with the story's search phrases)."""
+    names = set()
+    for q in list(dict.fromkeys(script.get("search_queries", []) + [s.get("visual", "") for s in
+                                script.get("narration_segments", [])]))[:14]:
+        if not q:
+            continue
+        for provider in provider_order(q, "video"):
+            try:
+                hits = SEARCHERS[provider](q, "video")
+            except Exception:
+                continue
+            for c in hits:
+                if relevant(q, c.extra.get("text") or c.title, need=2):
+                    names.add(c.source_url)
+        if len(names) >= config.MIN_STORY_FILMS:
+            break
+    return len(names)
 
 
 def _fallback_card(script: dict) -> dict:
@@ -555,6 +639,16 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
     # keywords from the title as a last search for footage, e.g. "Robot Smoked Cigarettes"
     title_core = re.sub(r"^(1[89]\d\d|19\d0s)\s*[:\-]\s*", "", script.get("title", ""))
     title_q = [q for q in (simplify(title_core), " ".join(title_core.split()[:3])) if q]
+    years = era_years(script)
+    shot_len = spec["shot_max"] + spec.get("crossfade", config.CROSSFADE)
+    total_shots = sum(max(1, math.ceil(x / spec["shot_max"])) for x in slots)
+    stills_left = int(total_shots * config.MAX_STILL_SHARE.get(fmt, 0.0))
+
+    def cuts_left(a: str) -> int:
+        """Fresh cuts still in a clip (the same seconds are never shown twice by choice)."""
+        fresh = max(1, int((f.assets[a].get("length") or 0) / shot_len))
+        return min(config.MAX_CLIP_CUTS, fresh) - clip_load.get(a, 0)
+
     for i, seg in enumerate(script["narration_segments"]):
         n_shots = max(1, math.ceil(slots[i] / spec["shot_max"]))
         log.info("Segment %d/%d: %d shot(s), visual %r", i + 1, len(slots), n_shots, seg["visual"])
@@ -574,37 +668,66 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
             if room <= 0 or f.out_of_time:
                 break
             clips += f.take(q, "video", room)
-        # 2) still short? borrow spare cuts from clips already found for this story
-        if len(clips) < want_clips:
-            spare = [a for a, rec in f.assets.items() if rec["kind"] == "video"
-                     and a not in clips and clip_load.get(a, 0) < config.MAX_CLIP_CUTS]
-            spare.sort(key=lambda a: clip_load.get(a, 0))
-            clips += spare[: want_clips - len(clips)]
-        k = 0
-        while clips and len(ids) < n_shots:  # interleave clips so cuts alternate sources
-            usable = [a for a in clips if clip_load.get(a, 0) < config.MAX_CLIP_CUTS]
-            if not usable:
-                break
-            a = usable[k % len(usable)]
-            ids.append(a)
-            clip_load[a] = clip_load.get(a, 0) + 1
-            k += 1
-        # 3) stills only as a true last resort (no film with unused footage left)
+        def fill() -> None:
+            """Give this segment cuts from `clips`, alternating between them."""
+            while len(ids) < n_shots:
+                usable = [a for a in clips if cuts_left(a) > 0]
+                if not usable:
+                    return
+                a = min(usable, key=lambda a: (ids.count(a), a == (ids[-1] if ids else ""), clips.index(a)))
+                ids.append(a)
+                clip_load[a] = clip_load.get(a, 0) + 1
+
+        def spare(topic: bool) -> list[str]:
+            return sorted((a for a, r in f.assets.items() if r["kind"] == "video" and a not in clips
+                           and bool(r.get("topic")) == topic and cuts_left(a) > 0),
+                          key=lambda a: clip_load.get(a, 0))
+
+        def more(found: list[str]) -> None:
+            clips.extend(a for a in found if a not in clips)
+            fill()
+
+        fill()
+        # 2) still short? unused cuts of films about this story, then other parts of those
+        #    films, then real film of the same years that matches what is being said
+        if len(ids) < n_shots:
+            more(spare(True))
+        if len(ids) < n_shots:
+            more(f.more_parts(math.ceil((n_shots - len(ids)) / 3), config.MAX_VIDEOS[fmt]))
+        if len(ids) < n_shots:
+            said = [w for w in re.findall(r"[a-z]{4,}", seg["visual"].lower()) if w not in _STOP]
+            words_ = list(dict.fromkeys(said + config.ERA_FILM_WORDS[i % 5:] + config.ERA_FILM_WORDS[:i % 5]))
+            more(f.era_film(words_, years, math.ceil((n_shots - len(ids)) / 2), config.MAX_VIDEOS[fmt]))
+        if len(ids) < n_shots:
+            more(spare(False))
+        # 3) photos: a small allowance, only when the film above ran out
         for q in queries:
-            if len(ids) >= n_shots:
+            room = min(n_shots - len(ids), stills_left)
+            if room <= 0:
                 break
-            ids += f.take(q, "image", n_shots - len(ids))
+            got = f.take(q, "image", room)
+            stills_left -= len(got)
+            ids += got
         if len(ids) < n_shots:
             log.info("  segment %d: %d/%d shots are film", i + 1,
                      sum(1 for a in ids if f.assets[a]["kind"] == "video"), n_shots)
         plan.append({"index": i, "slot": round(slots[i], 3), "shots": n_shots, "assets": ids})
 
+    # a few more parts of the story's own films, so the editor step has moments to choose from
+    f.more_parts(config.EXTRA_FILM_PARTS[fmt], config.MAX_VIDEOS[fmt] + config.EXTRA_FILM_PARTS[fmt])
+    if not any(a["kind"] == "video" for a in f.assets.values()):
+        log.warning("No film found at all; this video would be photos only")
+        for p in plan:  # last safety net: better than nothing on screen
+            for q in [script["narration_segments"][p["index"]]["visual"]] + extra_q:
+                if len(p["assets"]) >= 2:
+                    break
+                p["assets"] += f.take(q, "image", 2 - len(p["assets"]))
     if not f.assets:
         log.warning("No archival media found at all; using a generated title card.")
         card = _fallback_card(script)
         f.assets[card["id"]] = card
 
-    # Fill shortfalls by reusing stills (each reuse gets a different Ken Burns move).
+    # Fill shortfalls by reusing footage.
     pool = list(f.assets)
     for p in plan:
         ids = p["assets"]
@@ -619,19 +742,29 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
             choices = sorted(list(dict.fromkeys(own + films)) or pool,
                              key=lambda a: (f.assets[a]["kind"] != "video", f.assets[a]["uses"]))
             cand = next((a for a in choices if f.assets[a]["uses"] < limit(a)), None)
-            if cand is None:
-                cand = min(pool, key=lambda a: f.assets[a]["uses"])
+            if cand is None:  # a repeated film cut still beats a photo
+                cand = min(films or pool, key=lambda a: f.assets[a]["uses"])
             ids.append(cand)
             f.assets[cand]["uses"] += 1
 
-    open_on_best_clip(plan, f.assets, script)
+    from scripts.storyboard import arrange
+    try:
+        directed = arrange(plan, f.assets, script, fmt)
+    except Exception as exc:  # the edit is an improvement, never a reason to lose the video
+        log.warning("Storyboard skipped: %s", exc)
+        directed = False
+    if not directed and not any(p.get("starts") for p in plan):
+        open_on_best_clip(plan, f.assets, script)
     used = {a for p in plan for a in p["assets"]}
     assets = {k: v for k, v in f.assets.items() if k in used}
     manifest = {"format": fmt, "segments": plan, "assets": assets}
     write_json(config.MANIFEST_FILE, manifest)
     write_credits(script, assets)
-    log.info("Media ready: %d unique assets (%d videos) for %d segments",
-             len(assets), sum(1 for a in assets.values() if a["kind"] == "video"), len(plan))
+    shown = [assets[a] for p in plan for a in p["assets"]]
+    film = sum(1 for a in shown if a["kind"] == "video")
+    log.info("Media ready: %d unique assets; shots: %d film (%d about the story, %d of the era), %d photos",
+             len(assets), film, sum(1 for a in shown if a["kind"] == "video" and a.get("topic")),
+             sum(1 for a in shown if a["kind"] == "video" and not a.get("topic")), len(shown) - film)
     return manifest
 
 

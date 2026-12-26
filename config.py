@@ -252,11 +252,25 @@ ALLOW_CC_BY_SA = os.getenv("ALLOW_CC_BY_SA", "false").lower() == "true"
 MIN_IMAGE_SIDE = 480               # px, shorter side
 MAX_IMAGE_BYTES = 40 * 1024 * 1024
 WIKIMEDIA_THUMB_WIDTH = 2560
-VIDEO_CLIP_SECONDS = 24            # length trimmed from remote archival films
+VIDEO_CLIP_SECONDS = 30            # length trimmed from remote archival films
+# Other parts of a long film already found for the story (fractions of its running time; the
+# first part starts at 20%). More of the right film beats a photo, or the same shot twice.
+FILM_PARTS = (0.45, 0.70, 0.32, 0.58, 0.82)
+FILM_PART_MIN_SECONDS = 150        # only films at least this long are cut into parts
+# Next choice: real film of everyday life from the same years, matching what is being said.
+ERA_FILM_WORDS = ["street", "family", "city", "people", "work", "train", "home", "factory", "farm", "car"]
+# Photos: at most this share of a video's shots, and only when all of the above ran out.
+MAX_STILL_SHARE = {"short": 0.0, "long": 0.06}
+# Film editor step (scripts/storyboard.py): what counts as a usable frame, and how many
+# moments Gemini looks at when matching the pictures to the words.
+FRAME_MIN_LUMA, FRAME_MAX_LUMA, FRAME_MIN_CONTRAST = 34, 225, 20
+STORYBOARD_FRAMES = {"short": 60, "long": 150}
+EXTRA_FILM_PARTS = {"short": 4, "long": 6}   # extra film sections for the editor to choose from
+MIN_STORY_FILMS = 2                # a Short's story needs this many films about it, or another is written
 # Moving footage first: every shot tries a film clip before falling back to a still.
 # One downloaded clip feeds several shots (cut from different points in the clip).
 SHOTS_PER_CLIP = 4                 # cuts planned per clip when footage is plentiful
-MAX_CLIP_CUTS = 6                  # a clip may be reused this often before any photo is used
+MAX_CLIP_CUTS = 6                  # most cuts from one clip (fewer when it is too short for fresh ones)
 MAX_VIDEOS = {"short": int(os.getenv("MAX_VIDEOS_SHORT", "22")),
               "long": int(os.getenv("MAX_VIDEOS_LONG", "50"))}
 REMOTE_TRIM_TIMEOUT = 150          # seconds for ffmpeg to grab a remote clip

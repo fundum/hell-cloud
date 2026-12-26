@@ -572,6 +572,11 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
             dup = None if stories else is_duplicate(script, history)
             if dup:
                 raise ValueError(f"duplicate: {dup}")
+            if fmt == "short" and i < attempts:  # viewers come for real film, not photos
+                from scripts.fetch_archive import story_films
+                if story_films(script) < config.MIN_STORY_FILMS:
+                    raise ValueError("there is no public-domain FILM about that story, only photos; choose one "
+                                     "that was surely filmed")
             script = checked(script, fmt)
             write_json(config.SCRIPT_FILE, script)
             SESSION_VIDEOS.append({"title": script["title"], "topic_key": script["topic_key"]})
