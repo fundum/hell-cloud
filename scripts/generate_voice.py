@@ -18,6 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
+from scripts import formats  # noqa: E402
 from scripts.utils import get_logger, read_json, run_ffmpeg, write_json  # noqa: E402
 
 log = get_logger("voice")
@@ -47,9 +48,10 @@ async def _synth(text: str, voice: str, out_mp3: Path, rate: str | None = None) 
     return words
 
 
-def synthesize(text: str, out_mp3: Path, rate: str | None = None) -> list[dict]:
+def synthesize(text: str, out_mp3: Path, rate: str | None = None, narrator: str = "") -> list[dict]:
     last: Exception | None = None
-    for voice in (config.VOICE, config.VOICE_FALLBACK):
+    first = config.VOICE if os.getenv("TTS_VOICE") else (narrator or config.VOICE)   # TTS_VOICE always wins
+    for voice in dict.fromkeys((first, config.VOICE, config.VOICE_FALLBACK)):
         for attempt in range(1, 4):
             try:
                 words = asyncio.run(_synth(text, voice, out_mp3, rate))
@@ -177,24 +179,30 @@ def _title_text(title: str, year: str) -> str:
     return t
 
 
-def _header_text(hook: str) -> str:
-    """'SHE WOKE LONDON WITH *PEAS*' -> header text with the starred word in magenta."""
+def _look(spec: dict) -> dict:
+    """Fonts and colours of this video (scripts/formats.py)."""
+    return spec.get("look") or formats.LOOKS["classic"]
+
+
+def _header_text(hook: str, look: dict) -> str:
+    """'SHE WOKE LONDON WITH *PEAS*' -> header text with the starred word in the look's accent."""
     t = _ass_escape(hook.upper())
     if "*" not in t:  # no marked word: emphasise the last one
         parts = t.rsplit(" ", 1)
         t = f"{parts[0]} *{parts[1]}*" if len(parts) == 2 else t
-    return re.sub(r"\*([^*]+)\*", lambda m: f"{{\\c{config.TITLE_EMPHASIS}}}{m.group(1)}"
-                  f"{{\\c{config.TITLE_TEXT}}}", t, count=1).replace("*", "")
+    return re.sub(r"\*([^*]+)\*", lambda m: f"{{\\c{look['emphasis']}}}{m.group(1)}"
+                  f"{{\\c{look['text']}}}", t, count=1).replace("*", "")
 
 
 def header_events(hook: str, spec: dict, end: float) -> tuple[list[str], int]:
-    """One solid full-width white box with the wrapped hook centred on it,
-    sitting just above the footage band (like popular archival Shorts)."""
+    """One solid full-width box with the wrapped hook centred on it, sitting just above the
+    footage band (like popular archival Shorts), in the video's own look."""
     from PIL import ImageFont
 
+    look = _look(spec)
     W, H = spec["width"], spec["height"]
     fs, pad, margin = spec["title_font_size"], spec["title_box_pad"], spec["title_margin_lr"]
-    font_file = config.ASSETS_DIR / "fonts" / "Montserrat-ExtraBold.ttf"
+    font_file = config.ASSETS_DIR / "fonts" / look["header_file"]
     try:
         font = ImageFont.truetype(str(font_file), fs)
         width = lambda t: font.getlength(t)
@@ -217,17 +225,18 @@ def header_events(hook: str, spec: dict, end: float) -> tuple[list[str], int]:
     band_top = int(H * spec.get("header_bottom", 0.225))
     y0 = max(spec["title_margin_v"], band_top - box_h)
     x0, x1, y1 = margin, W - margin, y0 + box_h
-    text = r"\N".join(_header_text(l) if "*" in l else _ass_escape(l) for l in lines)
+    text = r"\N".join(_header_text(l, look) if "*" in l else _ass_escape(l) for l in lines)
     if "*" not in hook and plain:  # no marked word: emphasise the last word of the hook
         text = r"\N".join(_ass_escape(l) for l in lines[:-1] + [""])
         last = lines[-1].rsplit(" ", 1)
         tail = (f"{_ass_escape(last[0])} " if len(last) == 2 else "") + \
-            f"{{\\c{config.TITLE_EMPHASIS}}}{_ass_escape(last[-1])}{{\\c{config.TITLE_TEXT}}}"
+            f"{{\\c{look['emphasis']}}}{_ass_escape(last[-1])}{{\\c{look['text']}}}"
         text = (text + tail) if len(lines) > 1 else tail
     t0, t1 = _ass_time(0.0), _ass_time(end)
     box = (f"Dialogue: 1,{t0},{t1},HeaderBox,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\fad(300,0)}}"
            f"m {x0} {y0} l {x1} {y0} l {x1} {y1} l {x0} {y1}{{\\p0}}")
-    words = (f"Dialogue: 2,{t0},{t1},Title,,0,0,0,,{{\\an8\\pos({W // 2},{y0 + pad})\\fad(300,0)}}"
+    words = (f"Dialogue: 2,{t0},{t1},Title,,0,0,0,,{{\\an5\\pos({W // 2},"
+             f"{y0 + box_h // 2 + int(fs * look.get('header_dy', 0))})\\fad(300,0)}}"
              f"{text}")
     return [box, words], y1
 
@@ -253,7 +262,7 @@ def _wrap(text: str, font_file: Path, size: int, max_w: int) -> list[str]:
     return lines
 
 
-def closing_events(thought: dict, spec: dict, start: float, end: float) -> list[str]:
+def closing_events(thought: dict, spec: dict, start: float, end: float, header_bottom: int = 0) -> list[str]:
     """The closing question/idea/quote as a centred card over the end of the video."""
     W, H = spec["width"], spec["height"]
     text = thought.get("text", "").strip()
@@ -261,11 +270,14 @@ def closing_events(thought: dict, spec: dict, start: float, end: float) -> list[
         return []
     if thought.get("type") == "quote":
         text = f"\u201c{text.strip(chr(34))}\u201d"
-    label = {"question": "QUESTION FOR YOU", "quote": "WORDS FROM THE PAST"}.get(
-        thought.get("type"), "SOMETHING TO THINK ABOUT")
+    look = _look(spec)
+    labels = {"question": ["QUESTION FOR YOU", "WHAT ABOUT YOU?", "TELL US BELOW", "BE HONEST..."],
+              "quote": ["WORDS FROM THE PAST", "THEY SAID IT BEST"]}.get(
+        thought.get("type"), ["SOMETHING TO THINK ABOUT", "BEFORE YOU GO", "HOLD ON TO THIS"])
+    label = formats._pick(labels, text)
     vertical = H > W
-    fs = int(H * (0.038 if vertical else 0.06))
-    lines = _wrap(text, config.ASSETS_DIR / "fonts" / "Montserrat-ExtraBold.ttf", fs,
+    fs = int(H * (0.038 if vertical else 0.06) * look["header_size"])
+    lines = _wrap(text, config.ASSETS_DIR / "fonts" / look["header_file"], fs,
                   int(W * (0.84 if vertical else 0.7)))
     body = r"\N".join(_ass_escape(l) for l in lines)
     if thought.get("by"):
@@ -274,7 +286,7 @@ def closing_events(thought: dict, spec: dict, start: float, end: float) -> list[
     block = (len(lines) + (1 if thought.get("by") else 0)) * line_h
     pad = int(H * 0.05)
     # Shorts: sit in the upper-middle, clear of the end line and the captions below
-    top = int(H * 0.41) if vertical else (H - block) // 2
+    top = max(int(H * 0.41), header_bottom + int(H * 0.19)) if vertical else (H - block) // 2
     bottom = top + block + (int(H * 0.02) if vertical else pad)   # Shorts: stop above the captions
     t0, t1 = _ass_time(start), _ass_time(end)
     return [
@@ -282,19 +294,19 @@ def closing_events(thought: dict, spec: dict, start: float, end: float) -> list[
         f"Dialogue: 3,{t0},{t1},HeaderBox,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H000000&\\1a&H50&\\fad(700,500)}}"
         f"m 0 {top - 2 * pad} l {W} {top - 2 * pad} l {W} {bottom} l 0 {bottom}{{\\p0}}",
         f"Dialogue: 4,{t0},{t1},Closing,,0,0,0,,{{\\an8\\pos({W // 2},{top - int(pad * 1.4)})\\fs{int(fs * 0.55)}"
-        f"\\c{config.CAPTION_HIGHLIGHT}\\fad(700,500)}}{label}",
+        f"\\c{formats._c(look['accent'])}\\fad(700,500)}}{label}",
         f"Dialogue: 4,{t0},{t1},Closing,,0,0,0,,{{\\an8\\pos({W // 2},{top})\\fs{fs}\\fad(700,500)}}{body}",
     ]
 
 
-def end_line_events(spec: dict, total: float, header_bottom: int) -> list[str]:
+def end_line_events(spec: dict, total: float, header_bottom: int, text: str = "") -> list[str]:
     """Shorts: the end line (full video / subscribe) just under the header box for the last seconds."""
     W, H = spec["width"], spec["height"]
     start = max(0.0, total - config.SHORT_END_LINE_SECONDS)
     y = header_bottom + int(H * 0.018)
     return [f"Dialogue: 4,{_ass_time(start)},{_ass_time(total + config.OUTRO_PAD)},EndLine,,0,0,0,,"
             f"{{\\an8\\pos({W // 2},{y + i * int(H * 0.046)})\\fad(300,0)}}{_ass_escape(line)}"
-            for i, line in enumerate(config.SHORT_END_LINE.split("\n"))]
+            for i, line in enumerate((text or config.SHORT_END_LINE).split("\n"))]
 
 
 def subscribe_events(spec: dict, words: list[dict], total: float) -> list[str]:
@@ -315,13 +327,28 @@ def subscribe_events(spec: dict, words: list[dict], total: float) -> list[str]:
 
 
 def chapter_events(spec: dict, year: str, chapters: list[tuple[float, str]]) -> list[str]:
-    """Long videos: a minimal lower-third-style badge ('1956 | THE WORLD BEFORE') top-left,
-    fading in as each chapter starts."""
+    """Long videos: each chapter's title as it starts, either a small badge top-left
+    ('1956 | THE WORLD BEFORE') or, in some looks, a large title card over the film."""
     W, H = spec["width"], spec["height"]
-    out = []
+    look, out = _look(spec), []
+    accent = formats._c(look["accent"])
+    if look["chapter"] == "card":
+        fs = int(H * 0.085)
+        for n, (start, name) in enumerate(chapters, 1):
+            t0, t1 = _ass_time(start + 0.2), _ass_time(start + 0.2 + config.CHAPTER_BADGE_SECONDS - 1.2)
+            rows = _wrap(name, config.ASSETS_DIR / "fonts" / look["header_file"], fs, int(W * 0.72))
+            top = int(H * 0.44) - len(rows) * int(fs * 0.6)
+            out += [f"Dialogue: 3,{t0},{t1},HeaderBox,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H000000&\\1a&H78&\\fad(600,700)}}"
+                    f"m 0 0 l {W} 0 l {W} {H} l 0 {H}{{\\p0}}",
+                    f"Dialogue: 5,{t0},{t1},Closing,,0,0,0,,{{\\an8\\pos({W // 2},{top - int(fs * 0.85)})\\fs{int(fs * 0.42)}"
+                    f"\\c{accent}\\fsp6\\fad(600,700)}}{_ass_escape(year) if n == 1 and year else 'PART ' + str(n)}",
+                    f"Dialogue: 5,{t0},{t1},Closing,,0,0,0,,{{\\an8\\pos({W // 2},{top})\\fs{fs}\\fad(600,700)}}"
+                    + r"\N".join(_ass_escape(r) for r in rows)]
+        return out
     for start, name in chapters:
         t0, t1 = start + 0.4, start + 0.4 + config.CHAPTER_BADGE_SECONDS
-        yr = f"{{\\c{config.CAPTION_HIGHLIGHT}}}{_ass_escape(year)}{{\\c&HFFFFFF&}}  |  " if year else ""
+        clock = re.match(r"\s*(\d{1,2}[:.]\d\d|noon|dawn|midnight)", name, re.I)     # '5:30 AM: ...' needs no year
+        yr = f"{{\\c{accent}}}{_ass_escape(year)}{{\\c&HFFFFFF&}}  |  " if year and not clock else ""
         out.append(f"Dialogue: 5,{_ass_time(t0)},{_ass_time(t1)},Badge,,0,0,0,,"
                    f"{{\\an7\\pos({int(W * 0.035)},{int(H * 0.05)})\\fad(500,600)}}"
                    f"{yr}{_ass_escape(name.upper())}")
@@ -330,8 +357,10 @@ def chapter_events(spec: dict, year: str, chapters: list[tuple[float, str]]) -> 
 
 def build_ass(words: list[dict], fmt: str, year: str, total: float, title: str = "",
               hook: str = "", closing: dict | None = None, closing_start: float | None = None,
-              chapters: list[tuple[float, str]] | None = None) -> str:
-    spec = config.FORMATS[fmt]
+              chapters: list[tuple[float, str]] | None = None, style: dict | None = None) -> str:
+    spec = formats.spec(fmt, style)
+    look = _look(spec)
+    head_font = look["header_font"]
     W, H = spec["width"], spec["height"]
     ml, mr = spec["caption_margin_lr"]
     fs, ol = spec["caption_font_size"], spec["caption_outline"]
@@ -347,18 +376,19 @@ YCbCr Matrix: TV.709
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Caption,{spec.get('caption_font', config.CAPTION_FONT)},{fs},{config.CAPTION_PRIMARY},{config.CAPTION_HIGHLIGHT},{config.CAPTION_OUTLINE},{config.CAPTION_SHADOW},0,0,0,0,100,100,1,0,1,{ol},3,2,{ml},{mr},{spec['caption_margin_v']},1
-Style: Title,{config.HEADER_FONT},{spec['title_font_size']},{config.TITLE_TEXT},{config.TITLE_TEXT},{config.TITLE_BOX},&H00000000,0,0,0,0,100,100,0.5,0,1,0,0,8,{spec['title_margin_lr']},{spec['title_margin_lr']},{spec['title_margin_v']},1
-Style: HeaderBox,{config.HEADER_FONT},10,{config.TITLE_BOX},{config.TITLE_BOX},{config.TITLE_BOX},&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
-Style: Closing,{config.HEADER_FONT},{int(H * 0.06)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0.5,0,1,3,0,8,0,0,0,1
+Style: Title,{head_font},{spec['title_font_size']},{look['text']},{look['text']},{look['box']},&H00000000,0,0,0,0,100,100,0.5,0,1,0,0,8,{spec['title_margin_lr']},{spec['title_margin_lr']},{spec['title_margin_v']},1
+Style: HeaderBox,{config.HEADER_FONT},10,{look['box']},{look['box']},{look['box']},&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Closing,{head_font},{int(H * 0.06)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0.5,0,1,3,0,8,0,0,0,1
 Style: Badge,{config.HEADER_FONT},{int(H * 0.03)},&H00FFFFFF,&H00FFFFFF,&H00201C1A,&H00000000,0,0,0,0,100,100,1.5,0,3,{int(H * 0.012)},0,7,0,0,0,1
 Style: Subscribe,{config.HEADER_FONT},{int(H * 0.034)},&H00FFFFFF,&H00FFFFFF,&H001E1EC8,&H00000000,0,0,0,0,100,100,1,0,3,{int(H * 0.012)},0,9,0,0,0,1
 Style: EndLine,{config.HEADER_FONT},{int(H * 0.03)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,1,0,3,{int(H * 0.008)},0,8,0,0,0,1
-Style: Year,{config.CAPTION_FONT},{yfs},{config.YEAR_BADGE_TEXT},{config.YEAR_BADGE_TEXT},{config.YEAR_BADGE_BG},&H64000000,-1,0,0,0,100,100,4,0,3,{max(10, yfs // 7)},0,8,40,40,{spec['year_margin_v']},1
+Style: Year,{config.CAPTION_FONT},{yfs},{config.YEAR_BADGE_TEXT},{config.YEAR_BADGE_TEXT},{formats._c(look['accent'])},&H64000000,-1,0,0,0,100,100,4,0,3,{max(10, yfs // 7)},0,8,40,40,{spec['year_margin_v']},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines: list[str] = []
+    header_bottom = 0
     show_title = bool(title) and spec.get("title_on_screen")
     if show_title:  # hook header pinned at the top for the whole video
         events, header_bottom = header_events(hook or title, spec, total + config.OUTRO_PAD)
@@ -368,12 +398,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         lines.append(f"Dialogue: 1,{_ass_time(0.15)},{_ass_time(end)},Year,,0,0,0,,"
                      f"{{\\fad(250,400)}}{_ass_escape(year)}")
     if show_title and config.SHORT_END_LINE:
-        lines += end_line_events(spec, total, header_bottom)
+        lines += end_line_events(spec, total, header_bottom, formats.end_line(title))
     if fmt == "long":
         lines += subscribe_events(spec, words, total)
         lines += chapter_events(spec, year, chapters or [])
     if closing and closing_start is not None:
-        lines += closing_events(closing, spec, closing_start, total + config.OUTRO_PAD)
+        lines += closing_events(closing, spec, closing_start, total + config.OUTRO_PAD, header_bottom)
     chunks = chunk_words(words, spec["caption_max_words"], spec["caption_max_chars"])
     for ci, chunk in enumerate(chunks):
         start = chunk[0]["start"]
@@ -386,7 +416,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         texts = [_ass_escape(w["text"].upper() if spec.get("caption_upper") else w["text"])
                  for w in chunk]
         if spec["caption_highlight"]:
-            color = config.CAPTION_COLORS[ci % len(config.CAPTION_COLORS)]  # rotate per caption
+            color = formats._c(look["colors"][ci % len(look["colors"])])  # rotate per caption
             pop = spec.get("caption_pop", 100)
             for k, w in enumerate(chunk):
                 ws = start if k == 0 else w["start"]
@@ -430,6 +460,7 @@ def generate(script: dict | None = None, fmt: str | None = None) -> dict:
     seg_dir = config.TEMP_DIR / "voice_segments"
     seg_dir.mkdir(parents=True, exist_ok=True)
     segments = script["narration_segments"]
+    style = script.get("style") or {}
 
     all_words: list[dict] = []
     timing: list[dict] = []
@@ -438,8 +469,8 @@ def generate(script: dict | None = None, fmt: str | None = None) -> dict:
     for i, seg in enumerate(segments):
         raw = seg_dir / f"seg{i:02d}.mp3"
         wav = seg_dir / f"seg{i:02d}.wav"
-        words = attach_punctuation(synthesize(seg["text"], raw, config.VOICE_RATE_BY_FORMAT.get(fmt)),
-                                   seg["text"])
+        words = attach_punctuation(synthesize(seg["text"], raw, config.VOICE_RATE_BY_FORMAT.get(fmt),
+                                              style.get("voice", "")), seg["text"])
         lead = max(0.0, words[0]["start"] - 0.08) if words else 0.0
         gap = config.SEGMENT_GAP_BY_FORMAT.get(fmt, config.SEGMENT_GAP) if i < len(segments) - 1 else 0.0
         process_segment(raw, wav, lead, gap)
@@ -469,10 +500,10 @@ def generate(script: dict | None = None, fmt: str | None = None) -> dict:
                                               script.get("title", ""), script.get("screen_hook", ""),
                                               closing, closing_start,
                                               [(timing[i]["start"], g["chapter"]) for i, g in enumerate(segments)
-                                               if i > 0 and g.get("chapter")]),
+                                               if i > 0 and g.get("chapter")], style),
                                     encoding="utf-8")
     result = {"format": fmt, "total": round(cursor, 3), "segments": timing,
-              "voice": config.VOICE, "words": all_words}
+              "voice": style.get("voice") or config.VOICE, "words": all_words}
     write_json(config.TIMING_FILE, result)
     log.info("Voiceover ready: %.1fs, %d caption words", cursor, len(all_words))
     return result

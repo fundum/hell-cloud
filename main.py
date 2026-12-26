@@ -9,8 +9,9 @@
 from __future__ import annotations
 
 import argparse
-import re
 import importlib
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import config
+from scripts import formats
 from scripts.utils import (check_ffmpeg, ensure_dirs, ffmpeg_bin, get_logger, probe_duration, read_json,
                            write_json)
 
@@ -80,8 +82,16 @@ def video_tags(script: dict) -> list[str]:
     return out
 
 
-def build_description(script: dict, credit_lines: list[str], fmt: str,
-                      related_shorts: list[dict] | None = None) -> str:
+SHORTS_HERE = "[[shorts]]"       # replaced by links to the Shorts when the long video is uploaded
+
+
+def shorts_block(shorts: list[dict]) -> str:
+    shorts = [s for s in shorts if s.get("video_id")]
+    return (("Watch the Short:\n" if len(shorts) == 1 else "Today's Shorts:\n") + "\n".join(
+        f"\u25B6 {s['title']}: https://youtube.com/shorts/{s['video_id']}" for s in shorts)) if shorts else ""
+
+
+def build_description(script: dict, credit_lines: list[str], fmt: str) -> str:
     tags = [t for t in script.get("tags", [])][:3]
     decade = decade_of(script.get("year", ""))
     first = [config.CHANNEL_HASHTAG, "#History"] + ([f"#{decade}"] if decade else [])
@@ -92,8 +102,7 @@ def build_description(script: dict, credit_lines: list[str], fmt: str,
             seen.add(h)
             hashtags_list.append(h)
     hashtags = " ".join(hashtags_list)  # YouTube shows the first three above the title
-    year = script.get("year") or "the 1900s"
-    tagline = f"\u23F3 Step back to {year} with {config.CHANNEL_NAME}: {config.CHANNEL_TAGLINE}."
+    tagline = formats.tagline(script)
     ct = script.get("closing_thought") or {}
     if ct.get("type") == "quote" and ct.get("by"):
         thought = f"\U0001F4AC \"{ct['text']}\" - {ct['by']}\nWhat do you think? Tell us in the comments."
@@ -103,15 +112,12 @@ def build_description(script: dict, credit_lines: list[str], fmt: str,
     else:
         thought = ""
     chapters = chapter_lines(script) if fmt == "long" else []
-    shorts = [s for s in (related_shorts or []) if s.get("video_id")]
-    shorts_block = (("Watch the Short:\n" if len(shorts) == 1 else "Today's Shorts:\n") + "\n".join(
-        f"▶ {s['title']}: https://youtube.com/shorts/{s['video_id']}" for s in shorts)) if shorts else ""
     head = [
         tagline,
         script["description"].strip(),
         thought,
         "Chapters:\n" + "\n".join(chapters) if chapters else "",
-        shorts_block,
+        SHORTS_HERE if fmt == "long" else "",
         hashtags.strip(),
         f"{config.CHANNEL_NAME} - real 20th-century archives, original storytelling.",
         "Narration is an original script voiced with a synthetic (text-to-speech) voice.",
@@ -122,7 +128,7 @@ def build_description(script: dict, credit_lines: list[str], fmt: str,
     while True:  # YouTube limit is 5000 characters; drop trailing credits if needed
         tail = lines + ([f"- ...plus {dropped} more items from the same archives"] if dropped else [])
         text = "\n\n".join(p for p in head if p) + "\n" + "\n".join(tail)
-        if len(text) <= 4900 or not lines:
+        if len(text) <= (4500 if fmt == "long" else 4700) or not lines:
             break
         lines.pop()
         dropped += 1
@@ -191,6 +197,7 @@ def update_history(script: dict, fmt: str, video_id: str | None, dry_run: bool) 
         **({"bank": script["bank"]} if script.get("bank") else {}),
         "theme": script.get("theme", ""),
         "format": fmt,
+        **({"style": script["style"]} if script.get("style") else {}),
         "video_id": video_id,
         "dry_run": dry_run,
         "comment": channel_comment(script) if video_id else "",
@@ -249,7 +256,7 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
     log.info("=== 1/5 Script (%s%s) ===", fmt, f", theme {theme}" if theme else "")
     given = getattr(args, "long_script" if fmt == "long" and args.daily else "script", None)
     if given:  # a hand-written / corrected script: same checks, no Gemini draft
-        script = generate_script.load(Path(given), fmt)
+        script = generate_script.load(Path(given), fmt, stories)
     else:
         script = generate_script.generate(fmt, mock=args.mock, theme=theme, stories=stories)
     log.info("=== 2/5 Voiceover ===")
@@ -262,7 +269,7 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
     credits = fetch_archive.credit_lines(manifest["assets"])
     meta = {
         "title": script["title"],
-        "description": build_description(script, credits, fmt, stories if fmt == "long" else None),
+        "description": build_description(script, credits, fmt),
         "tags": video_tags(script),
         "format": fmt,
         "year": script.get("year"),
@@ -270,32 +277,112 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
         "topic_key": script.get("topic_key"),
         "video": str(config.FINAL_VIDEO),
         "thumbnail": str(config.THUMBNAIL_FILE),
+        "kind": fmt,
     }
     write_json(config.METADATA_FILE, meta)
+    log.info("=== 5/5 Upload ===")
+    deliver(args, script, meta, config.OUTPUT_DIR, publish_at, shorts=stories)
+    log.info("Done: %s -> %s", script["title"], config.FINAL_VIDEO)
+    return script
 
-    video_id = None
+
+def deliver(args: argparse.Namespace, script: dict, meta: dict, folder: Path, publish_at: datetime | None,
+            shorts: list[dict] | None = None, full: dict | None = None) -> str | None:
+    """Upload a finished video from `folder`, add it to its playlists and note it in the history.
+    When YouTube takes no more today, or with --hold, the video is marked "held" for the next run."""
+    kind, fmt = meta.get("kind", meta["format"]), meta["format"]
+    script["video_id"], script["held"] = None, False
+    if args.hold:
+        script["held"] = True
+        log.info("Kept for the next daily run (--hold): %s", script["title"])
+        return None
     if args.dry_run:
-        log.info("=== 5/5 Upload skipped (--dry-run) ===")
-    else:
+        log.info("Upload skipped (--dry-run): %s", script["title"])
+        if args.record_dry_run:
+            update_history(script, fmt, None, True)
+        return None
+    from scripts import youtube_uploader
+
+    description = meta["description"].replace(SHORTS_HERE + "\n\n", (shorts_block(shorts or []) + "\n\n").lstrip("\n"))
+    if kind == "raw" and full and full.get("video_id"):
+        script["full_video"] = {"id": full["video_id"], "title": full["title"]}
+        description = f"\u25B6 Full story: https://youtu.be/{full['video_id']}\n\n{description}"
+    try:
+        video_id = youtube_uploader.upload(folder / config.FINAL_VIDEO.name, meta["title"], description, meta["tags"],
+                                           folder / config.THUMBNAIL_FILE.name, args.privacy, publish_at=publish_at)
+    except youtube_uploader.UploadLimit as exc:
+        script["held"] = True
+        log.warning("%s: \"%s\" is kept and will be published by the next daily run", exc, script["title"])
+        return None
+    playlists = {"short": [config.PLAYLIST_SHORTS], "raw": [config.PLAYLIST_RAW]}.get(
+        kind, [config.PLAYLIST_LONG, config.PLAYLIST_BY_THEME.get(script.get("theme"), "")])
+    youtube_uploader.add_to_playlists(video_id, [p for p in playlists if p])
+    write_json(folder / config.METADATA_FILE.name, {
+        **meta, "description": description, "video_id": video_id,
+        **({"publish_at": publish_at.isoformat()} if publish_at else {})})
+    script["video_id"] = video_id
+    update_history(script, fmt, video_id, False)
+    return video_id
+
+
+def connect(shorts: list[dict], long_script: dict) -> None:
+    """Put the long video's link in its Shorts (description and waiting comment)."""
+    short_ids = [s["video_id"] for s in shorts if s.get("video_id")]
+    if long_script.get("video_id") and short_ids:
         from scripts import youtube_uploader
 
-        log.info("=== 5/5 Upload ===")
-        video_id = youtube_uploader.upload(config.FINAL_VIDEO, meta["title"], meta["description"],
-                                           meta["tags"], config.THUMBNAIL_FILE, args.privacy,
-                                           publish_at=publish_at)
-        meta["video_id"] = video_id
-        playlists = ([config.PLAYLIST_SHORTS] if fmt == "short"
-                     else [config.PLAYLIST_LONG, config.PLAYLIST_BY_THEME.get(script.get("theme"), "")])
-        youtube_uploader.add_to_playlists(video_id, [p for p in playlists if p])
-        if publish_at:
-            meta["publish_at"] = publish_at.isoformat()
-        write_json(config.METADATA_FILE, meta)
+        youtube_uploader.link_full_video(short_ids, long_script["video_id"])
+        add_full_video_to_comments(short_ids, long_script)
 
-    if not args.dry_run or args.record_dry_run:
-        update_history(script, fmt, video_id, args.dry_run)
-    log.info("Done: %s -> %s", script["title"], config.FINAL_VIDEO)
-    script["video_id"] = video_id
-    return script
+
+# ---------------------------------------------------------------------------
+# Finished videos waiting to be published
+# ---------------------------------------------------------------------------
+def _online(videos: list[dict]) -> list[dict]:
+    return [{"video_id": v["video_id"], "title": v["title"]} for v in videos if v.get("video_id")]
+
+
+def save_waiting(folders: list[Path], shorts: list[dict], full: dict | None) -> None:
+    """Note the held videos (and the videos already online that belong to them) for the next daily
+    run. On GitHub the files themselves are in this run's artifact."""
+    write_json(config.PENDING_FILE, {
+        "run": os.getenv("GITHUB_RUN_ID", ""), "artifact": f"video-{os.getenv('GITHUB_RUN_NUMBER', '')}",
+        "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "folders": [f.relative_to(config.ROOT).as_posix() for f in folders],
+        "shorts_online": _online(shorts), "full_online": _online([full] if full else [])})
+    log.info("%d finished video(s) wait for the next daily run", len(folders))
+
+
+def publish_waiting(args: argparse.Namespace, slot) -> bool:
+    """Upload the finished videos of an earlier run. False when there is nothing (left) to publish."""
+    waiting = read_json(config.PENDING_FILE)
+    if not waiting:
+        return False
+    found = [(root, root / f) for f in waiting.get("folders", []) for root in (config.PENDING_DIR, config.ROOT)
+             if (root / f / config.FINAL_VIDEO.name).exists() and (root / f / config.METADATA_FILE.name).exists()]
+    if not found:
+        log.warning("The waiting videos could not be found any more; making new ones instead")
+        config.PENDING_FILE.unlink(missing_ok=True)
+        return False
+    log.info("Publishing %d finished video(s) from %s", len(found), waiting.get("date"))
+    shorts, left = list(waiting.get("shorts_online", [])), []
+    full = (waiting.get("full_online") or [None])[0]
+    for i, (root, folder) in enumerate(found):
+        meta, script = read_json(folder / config.METADATA_FILE.name), read_json(folder / config.SCRIPT_FILE.name)
+        kind = meta.get("kind", meta["format"])
+        deliver(args, script, meta, folder, slot(kind, i), shorts=shorts, full=full)
+        if script["held"]:
+            left.append(folder)
+        elif kind == "short":
+            shorts.append(script)
+        elif kind == "long":
+            full = script
+            connect(shorts, script)
+    config.PENDING_FILE.unlink(missing_ok=True)
+    if left:
+        write_json(config.PENDING_FILE, {**waiting, "folders": [f.relative_to(found[0][0]).as_posix() for f in left],
+                   "shorts_online": _online(shorts), "full_online": _online([full] if full else [])})
+    return True
 
 
 def daily_themes(plan: str, day: datetime) -> list[str]:
@@ -320,30 +407,12 @@ def run_raw(args: argparse.Namespace, long_script: dict, publish_at: datetime | 
     assets = {k: v for k, v in manifest.get("assets", {}).items()
               if str(config.ROOT / v.get("file", "")) in used}
     credits = fetch_archive.credit_lines(assets)
-    description = build_description(raw, credits, "short")
-    if long_script.get("video_id"):
-        raw["full_video"] = {"id": long_script["video_id"], "title": long_script["title"]}
-        description = f"\u25B6 Full story (8 min): https://youtu.be/{long_script['video_id']}\n\n{description}"
-    meta = {"title": raw["title"], "description": description, "tags": video_tags(raw), "format": "short",
+    meta = {"title": raw["title"], "description": build_description(raw, credits, "short"), "tags": video_tags(raw), "format": "short",
             "year": raw.get("year"), "theme": raw.get("theme"), "topic_key": raw["topic_key"],
             "video": str(config.FINAL_VIDEO), "thumbnail": str(config.THUMBNAIL_FILE), "kind": "raw"}
     write_json(config.METADATA_FILE, meta)
-    video_id = None
-    if args.dry_run:
-        log.info("Raw Short upload skipped (--dry-run): %s", raw["title"])
-    else:
-        from scripts import youtube_uploader
-
-        video_id = youtube_uploader.upload(config.FINAL_VIDEO, meta["title"], meta["description"], meta["tags"],
-                                           config.THUMBNAIL_FILE, args.privacy, publish_at=publish_at)
-        youtube_uploader.add_to_playlists(video_id, [config.PLAYLIST_RAW])
-        meta["video_id"] = video_id
-        if publish_at:
-            meta["publish_at"] = publish_at.isoformat()
-        write_json(config.METADATA_FILE, meta)
-    if not args.dry_run or args.record_dry_run:
-        update_history(raw, "short", video_id, args.dry_run)
-    raw["video_id"] = video_id
+    write_json(config.SCRIPT_FILE, raw)
+    deliver(args, raw, meta, config.OUTPUT_DIR, publish_at, full=long_script)
     return raw
 
 
@@ -365,7 +434,7 @@ def run_daily(args: argparse.Namespace) -> int:
     def slot(kind: str, i: int) -> datetime | None:
         """When video i (kind 'short'/'long') should go public; None = immediately."""
         nonlocal base
-        if args.dry_run or schedule in ("0", "now", "none", ""):
+        if args.dry_run or args.hold or schedule in ("0", "now", "none", ""):
             return None
         now = datetime.now(timezone.utc)
         if schedule == "peak":
@@ -384,6 +453,16 @@ def run_daily(args: argparse.Namespace) -> int:
             return None
         return max(base + i * gap, now)
 
+    if not (args.dry_run or args.hold or args.mock or args.script) and publish_waiting(args, slot):
+        post_channel_comments()
+        return 0
+    held: list[Path] = []
+
+    def keep(script: dict, label: str) -> None:
+        folder = archive_outputs(label)
+        if script.get("held"):
+            held.append(folder)
+
     plan = config.DAILY_PLAN if config.DAILY_PLAN in config.PEAK_SLOTS_BY_PLAN else "focused"
     themes = daily_themes(plan, run_day)
     log.info("Daily plan: %s (themes: %s)", plan, ", ".join(themes))
@@ -393,7 +472,7 @@ def run_daily(args: argparse.Namespace) -> int:
             script = run(args, "short", theme, publish_at=slot("short", slot_index))
             slot_index += 1
             shorts_done += 1
-            archive_outputs(f"short_{theme}")
+            keep(script, f"short_{theme}")
             done.append(script)
         except Exception as exc:
             failures += 1
@@ -404,24 +483,22 @@ def run_daily(args: argparse.Namespace) -> int:
         else:
             stories = done or None  # with no Shorts, Gemini picks the stories itself
         long_script = run(args, "long", None, stories, publish_at=slot("long", max(slot_index, len(themes))))
-        short_ids = [s["video_id"] for s in done if s.get("video_id")]
-        if long_script.get("video_id") and short_ids:
-            from scripts import youtube_uploader
-
-            youtube_uploader.link_full_video(short_ids, long_script["video_id"])
-            add_full_video_to_comments(short_ids, long_script)
-        archive_outputs("long_full_story" if len(themes) == 1 else "long_compilation")
+        connect(done, long_script)
+        keep(long_script, "long_full_story" if len(themes) == 1 else "long_compilation")
     except Exception as exc:
         failures += 1
         long_script = None
         log.exception("Long-form video failed: %s", exc)
     if long_script and config.RAW_SHORT and len(themes) == 1:
         try:  # third video: the story's key film moments, no narration
-            run_raw(args, long_script, publish_at=slot("raw", len(themes) + 1))
-            archive_outputs("short_raw")
+            raw = run_raw(args, long_script, publish_at=slot("raw", len(themes) + 1))
+            if raw:
+                keep(raw, "short_raw")
         except Exception as exc:
             failures += 1
             log.exception("Raw-footage Short failed: %s", exc)
+    if held:
+        save_waiting(held, done, long_script)
     if not args.dry_run:
         post_channel_comments()     # anything already public (videos without a slot go live at once)
     log.info("Daily batch finished: %d Shorts, %d failure(s)", len(done), failures)
@@ -432,6 +509,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--format", choices=list(config.FORMATS), default=config.DEFAULT_FORMAT)
     ap.add_argument("--dry-run", action="store_true", help="build the video but do not upload")
+    ap.add_argument("--hold", action="store_true",
+                    help="daily batch: build the videos now, let the next daily run publish them")
     ap.add_argument("--privacy", choices=["private", "unlisted", "public"], default=config.YOUTUBE_PRIVACY)
     ap.add_argument("--mock", action="store_true", help="use the built-in sample script (no Gemini call)")
     ap.add_argument("--record-dry-run", action="store_true", help="also log dry runs in state/history.json")

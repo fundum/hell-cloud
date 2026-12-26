@@ -194,7 +194,7 @@ def rank_frames(paths: list[Path], title: str, story: str, n: int) -> list[int] 
     return None
 
 
-def caption_frames(paths: list[Path], title: str, story: str, year: str = "") -> list[str] | None:
+def caption_frames(paths: list[Path], title: str, story: str, year: str = "", how: str = "") -> list[str] | None:
     """One short on-screen caption per frame (in order) for a narration-free Short: says what
     the viewer is seeing and adds a fact or bit of context from the story, so every shot is
     explained. None when Gemini is unavailable (the script's raw_cards are the fallback)."""
@@ -210,11 +210,11 @@ def caption_frames(paths: list[Path], title: str, story: str, year: str = "") ->
     parts: list = [
         f'Story: "{title}" ({year}). {story[:1500]}\n'
         f"These {len(paths)} frames are the shots of a narration-free Short of archival film, in "
-        "playing order. Write ONE on-screen caption per shot, 6-12 words, that tells the viewer "
-        "what they are looking at AND adds context from the story (who, where, why it mattered, "
-        "a number or consequence). Only describe what is really visible; never claim the frame "
+        "playing order. Write ONE on-screen caption per shot, 6-12 words unless told otherwise.\n"
+        f"HOW: {how or 'Say what the viewer is looking at and add context from the story.'}\n"
+        "Never exaggerate, and do not start two captions the same way. Only describe what is really visible; never claim the frame "
         "shows a specific named person or event unless the story makes it clear. Shot 1 sets the "
-        "scene (place and year). Plain words, no hashtags, no emojis, no quotes.\n"
+        "scene. Plain words, no hashtags, no emojis, no quotes.\n"
         f"Return exactly {len(paths)} lines: '<shot number>: <caption>'."
     ]
     for i, p in enumerate(paths, 1):

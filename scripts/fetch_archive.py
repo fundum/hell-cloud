@@ -23,6 +23,7 @@ from urllib.parse import quote, urlparse, parse_qs
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
+from scripts import formats  # noqa: E402
 from scripts.utils import (  # noqa: E402
     blocked_terms_in, download, ffmpeg_bin, get_json, get_logger, has_video_stream,
     probe_duration, read_json, sensitive_footage, strip_html, write_json,
@@ -209,7 +210,8 @@ def _archive_query(query: str, kind: str, trusted: bool, years: tuple[int, int] 
         q += f" AND year:[{years[0]} TO {years[1]}] AND licenseurl:*"
     if trusted:
         space = any(k in query.lower() for k in config.SPACE_KEYWORDS)
-        cols = [c for c in config.ARCHIVE_TRUSTED_COLLECTIONS if space or c != "nasa"]
+        cols = [c for c in (config.ARCHIVE_IMAGE_COLLECTIONS if kind == "image" else config.ARCHIVE_TRUSTED_COLLECTIONS)
+                if space or c != "nasa"]
         q += " AND collection:(" + " OR ".join(cols) + ")"
     else:
         q += " AND licenseurl:*creativecommons*"
@@ -217,7 +219,7 @@ def _archive_query(query: str, kind: str, trusted: bool, years: tuple[int, int] 
         q += " AND -title:(" + " OR ".join(config.ARCHIVE_IMAGE_EXCLUDE) + ")"
     params = [("q", q), ("rows", str(config.SEARCH_RESULTS_PER_QUERY)), ("output", "json")]
     params += [("fl[]", f) for f in ("identifier", "title", "licenseurl", "creator", "year", "subject",
-                                          "description")]
+                                          "description", "collection")]
     data = get_json(config.ARCHIVE_SEARCH_URL, params)
     return (data or {}).get("response", {}).get("docs", [])
 
@@ -233,7 +235,7 @@ def search_archive(query: str, kind: str, years: tuple[int, int] | None = None) 
     Items in trusted collections still need a clear licence on the item itself, checked
     again when resolving."""
     docs = _archive_query(query, kind, trusted=True, years=years)
-    if not years and len(docs) < 3 and (kind == "image" or config.ARCHIVE_OPEN_VIDEO_SEARCH):
+    if not years and len(docs) < 3 and kind == "video" and config.ARCHIVE_OPEN_VIDEO_SEARCH:
         seen = {d.get("identifier") for d in docs}
         docs += [d for d in _archive_query(query, kind, trusted=False) if d.get("identifier") not in seen]
     out = []
@@ -249,6 +251,9 @@ def search_archive(query: str, kind: str, years: tuple[int, int] | None = None) 
             year = 0
         if (year >= 2000 and not re.search(r"\b19\d\d", title)) or re.search(r"\b20\d\d\b", title):
             continue  # modern uploads / modern footage, not archival material
+        cols = doc.get("collection") or []
+        if kind == "video" and 1978 <= year < 2000 and not config.ARCHIVE_MODERN_OK & set([cols] if isinstance(cols, str) else cols):
+            continue  # too recent for its public-domain label to be trusted
         if sensitive_footage(title, _first(doc.get("subject")), _first(doc.get("description"))):
             log.info("  - skipped sensitive footage: %s", title[:60])
             continue
@@ -643,7 +648,7 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
         raise RuntimeError("No script found; run scripts/generate_script.py first.")
     fmt = fmt or script.get("format") or config.DEFAULT_FORMAT
     config.MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-    spec = config.FORMATS[fmt]
+    spec = formats.spec(fmt, script.get("style"))
     slots = segment_slots(script)
     extra_q = script.get("search_queries", [])
     f = Fetcher()

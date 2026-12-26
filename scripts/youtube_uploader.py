@@ -102,6 +102,10 @@ def clean_tags(tags: list[str], limit: int = 480) -> list[str]:
 # ---------------------------------------------------------------------------
 # Upload
 # ---------------------------------------------------------------------------
+class UploadLimit(RuntimeError):
+    """YouTube accepts no more videos for now (daily upload limit of the channel or of the API)."""
+
+
 def upload(video: Path, title: str, description: str, tags: list[str],
            thumbnail: Path | None = None, privacy: str | None = None,
            publish_at: "datetime | None" = None) -> str:
@@ -147,6 +151,8 @@ def upload(video: Path, title: str, description: str, tags: list[str],
             if status:
                 log.info("  %d%%", int(status.progress() * 100))
         except HttpError as exc:
+            if re.search(r"exceeded the number of videos|uploadLimitExceeded|quotaExceeded", str(exc)):
+                raise UploadLimit("YouTube's upload limit for today is reached") from exc
             if exc.resp.status in (500, 502, 503, 504) and retries < 6:
                 retries += 1
                 time.sleep(2 ** retries)
@@ -178,7 +184,7 @@ def link_full_video(short_ids: list[str], long_id: str) -> list[str]:
     from googleapiclient.errors import HttpError
 
     yt = build("youtube", "v3", credentials=load_credentials(), cache_discovery=False)
-    line = f"▶ Full story (8 min): https://youtu.be/{long_id}"
+    line = f"▶ Full story: https://youtu.be/{long_id}"
     done = []
     for vid in short_ids:
         try:

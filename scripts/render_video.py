@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import random
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -16,9 +17,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
+from scripts import formats  # noqa: E402
 from scripts.fetch_archive import segment_slots  # noqa: E402
 from scripts.utils import (  # noqa: E402
-    check_streams, ffprobe_bin, find_font, get_logger, probe_duration, read_json, run_ffmpeg,
+    check_streams, ffmpeg_bin, ffprobe_bin, find_font, get_logger, probe_duration, read_json, run_ffmpeg,
 )
 
 log = get_logger("render")
@@ -102,18 +104,57 @@ def probe_size(path: Path) -> tuple[int, int]:
         return 0, 0
 
 
+def picture_area(src: Path, start: float, dur: float, w: int, h: int) -> tuple[int, int, int, int]:
+    """(width, height, x, y) of the real picture, without black bars baked into the file. The whole
+    frame unless the bars are plain: on both sides, about equal, and leaving a large picture."""
+    whole = (w, h, 0, 0)
+    try:
+        log_text = subprocess.run(
+            [ffmpeg_bin(), "-hide_banner", "-nostats", "-ss", f"{start:.2f}", "-t", f"{min(dur, 6):.2f}", "-i", str(src),
+             "-vf", "fps=3,cropdetect=limit=26:round=2:skip=0:reset=0", "-an", "-f", "null", "-"],
+            capture_output=True, text=True, errors="replace", timeout=60).stderr
+        cw, ch, x, y = map(int, re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", log_text)[-1])
+    except (IndexError, ValueError, OSError, subprocess.SubprocessError):
+        return whole
+    left, right, top, bottom = x, w - cw - x, y, h - ch - y
+    if cw * ch < 0.4 * w * h or min(left, right, top, bottom) < 0:
+        return whole                                             # a dark scene, not bars
+    trim_x = left + right >= 0.012 * w and abs(left - right) <= 0.04 * w
+    trim_y = top + bottom >= 0.012 * h and abs(top - bottom) <= 0.04 * h
+    soft = 2                                                     # bar edges are blurry: shave a little more
+    if trim_x:
+        cw, x = cw - 2 * soft, x + soft
+    else:
+        cw, x = w, 0
+    if trim_y:
+        ch, y = ch - 2 * soft, y + soft
+    else:
+        ch, y = h, 0
+    return cw // 2 * 2, ch // 2 * 2, x, y
+
+
 def render_video_clip(src: Path, out: Path, dur: float, W: int, H: int, overscan: float,
-                      start: float = 0.0) -> None:
+                      start: float = 0.0, backdrop: str = "blur") -> None:
     w, h = probe_size(src)
+    trim = ""
+    if w and h:
+        area = picture_area(src, start, dur, w, h)
+        if area != (w, h, 0, 0):
+            (w, h), trim = area[:2], "crop={}:{}:{}:{},".format(*area)
     ar, tar = (w / h if h else W / H), W / H
     if max(ar / tar, tar / ar) <= 1.2:
-        fc = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+        fc = (f"[0:v]{trim}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
               f"setsar=1,fps={config.FPS},format=yuv420p[v]")
     else:
+        if H > W and ar > 1:     # very wide films must not become a thin strip in a Short
+            overscan = max(overscan, min(1.9, config.SHORT_FILM_HEIGHT * H * ar / W))
         fw, fh = int(W * overscan) // 2 * 2, int(H * overscan) // 2 * 2
-        fc = (f"[0:v]split=2[a][b];"
+        # behind the film: the same picture blurred, or a plain colour of the video's look
+        bg = (f"boxblur=4:2,scale={W}:{H},eq=brightness=-0.12" if not backdrop.startswith("#") else
+              f"scale={W}:{H},drawbox=c=0x{backdrop[1:]}:t=fill")
+        fc = (f"[0:v]{trim}split=2[a][b];"
               f"[a]scale={W // 8}:{H // 8}:force_original_aspect_ratio=increase,crop={W // 8}:{H // 8},"
-              f"boxblur=4:2,scale={W}:{H},eq=brightness=-0.12[bg];"
+              f"{bg}[bg];"
               f"[b]scale={fw}:{fh}:force_original_aspect_ratio=decrease,"
               f"crop='min(iw,{W})':'min(ih,{H})'[fg];"
               f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,fps={config.FPS},format=yuv420p[v]")
@@ -126,7 +167,7 @@ def render_video_clip(src: Path, out: Path, dur: float, W: int, H: int, overscan
 # Crossfade joining
 # ---------------------------------------------------------------------------
 def xfade_join(clips: list[Path], durs: list[float], out: Path, tag: str,
-               T: float = config.CROSSFADE) -> tuple[Path, float]:
+               T: float = config.CROSSFADE, transitions: list[str] | None = None) -> tuple[Path, float]:
     """Join clips with crossfades. Clip k (k>0) starts at sum(durs[:k]) - k*T.
     Large lists are joined in groups so memory stays flat."""
     if len(clips) == 1:
@@ -135,10 +176,10 @@ def xfade_join(clips: list[Path], durs: list[float], out: Path, tag: str,
         parts, pdurs = [], []
         for g in range(0, len(clips), config.XFADE_GROUP):
             p, d = xfade_join(clips[g:g + config.XFADE_GROUP], durs[g:g + config.XFADE_GROUP],
-                              config.CLIPS_DIR / f"{tag}_g{g:03d}.mp4", f"{tag}_g{g:03d}", T)
+                              config.CLIPS_DIR / f"{tag}_g{g:03d}.mp4", f"{tag}_g{g:03d}", T, transitions)
             parts.append(p)
             pdurs.append(d)
-        return xfade_join(parts, pdurs, out, tag + "_top", T)
+        return xfade_join(parts, pdurs, out, tag + "_top", T, transitions)
     args: list = []
     for c in clips:
         args += ["-i", c]
@@ -147,7 +188,8 @@ def xfade_join(clips: list[Path], durs: list[float], out: Path, tag: str,
     acc, prev = durs[0], "v0"
     for i in range(1, len(clips)):
         label = f"x{i}"
-        chains.append(f"[{prev}][v{i}]xfade=transition=fade:duration={T}:offset={acc - T:.3f}[{label}]")
+        kind = (transitions or ["fade"])[(i - 1) % len(transitions or ["fade"])]
+        chains.append(f"[{prev}][v{i}]xfade=transition={kind}:duration={T}:offset={acc - T:.3f}[{label}]")
         acc += durs[i] - T
         prev = label
     run_ffmpeg(args + ["-filter_complex", ";".join(chains), "-map", f"[{prev}]", "-r", config.FPS,
@@ -165,7 +207,9 @@ def pick_ambient() -> Path | None:
 
 def final_mux(video: Path, total: float, out: Path, fmt: str = "short") -> None:
     rel_subs = config.CAPTIONS_FILE.relative_to(config.ROOT).as_posix()
-    vf = f"[0:v]{config.VINTAGE_FILTER},subtitles='{rel_subs}'"
+    script = read_json(config.SCRIPT_FILE) or {}
+    style = script.get("style") or {}
+    vf = f"[0:v]{formats.look(style)['grade']},subtitles='{rel_subs}'"
     fonts_dir = config.ASSETS_DIR / "fonts"
     if fonts_dir.is_dir() and any(fonts_dir.iterdir()):
         vf += f":fontsdir='{fonts_dir.relative_to(config.ROOT).as_posix()}'"
@@ -178,8 +222,8 @@ def final_mux(video: Path, total: float, out: Path, fmt: str = "short") -> None:
         try:
             from scripts.music import compose
 
-            seed = (read_json(config.SCRIPT_FILE) or {}).get("topic_key", "story") + fmt
-            music = compose(total + 1, seed, config.TEMP_DIR / "narration_music.m4a")
+            music = compose(total + 1, script.get("topic_key", "story") + fmt,
+                            config.TEMP_DIR / "narration_music.m4a", style.get("mood", "warm"))
         except Exception as exc:
             log.warning("Music bed skipped: %s", exc)
     beds = []   # (input index, volume dB)
@@ -916,7 +960,7 @@ def render(fmt: str | None = None) -> Path:
     if not (script and timing and manifest):
         raise RuntimeError("Missing script/voice/media - run the earlier steps first.")
     fmt = fmt or timing.get("format") or script.get("format") or config.DEFAULT_FORMAT
-    spec = config.FORMATS[fmt]
+    spec = formats.spec(fmt, script.get("style"))
     W, H = spec["width"], spec["height"]
     config.CLIPS_DIR.mkdir(parents=True, exist_ok=True)
     for old in config.CLIPS_DIR.glob("*.mp4"):
@@ -950,7 +994,7 @@ def render(fmt: str | None = None) -> Path:
                 if start + dur > length + 0.3:
                     start = 0.0 if dur >= length else (start + dur) % max(0.1, length - dur)
                 clip_cursor[aid] = start + dur
-                render_video_clip(src, out, dur, W, H, spec["fg_overscan"], start)
+                render_video_clip(src, out, dur, W, H, spec["fg_overscan"], start, spec["backdrop"])
             else:
                 canvas = prepare_canvas(src, config.CLIPS_DIR / f"canvas_{fmt}_{aid}.jpg", W, H, spec["fg_overscan"])
                 render_still(canvas, out, dur, motions[k % len(motions)], W, H)
@@ -959,7 +1003,8 @@ def render(fmt: str | None = None) -> Path:
             log.info("Shot %d (%s, %.1fs)%s", k + 1, a["kind"], dur, " [last]" if is_last else "")
             k += 1
 
-    joined, joined_dur = xfade_join(shot_paths, shot_durs, config.CLIPS_DIR / "joined.mp4", "join", T)
+    joined, joined_dur = xfade_join(shot_paths, shot_durs, config.CLIPS_DIR / "joined.mp4", "join", T,
+                                    spec["look"]["transitions"])
     total = min(joined_dur, timing["total"] + config.OUTRO_PAD)
     config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     final_mux(joined, total, config.FINAL_VIDEO, fmt)

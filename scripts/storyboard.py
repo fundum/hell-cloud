@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
+from scripts import formats  # noqa: E402
 from scripts.utils import get_logger  # noqa: E402
 
 log = get_logger("story")
@@ -305,7 +306,7 @@ def arrange(plan: list[dict], assets: dict, script: dict, fmt: str, more=None) -
     """Re-plan the film shots of every segment in place: `assets` + matching `starts`.
     `more(words)` may fetch extra film for parts that nothing fits. Returns True when Gemini
     chose the shots (the opening is then chosen too)."""
-    spec = config.FORMATS[fmt]
+    spec = formats.spec(fmt, script.get("style"))
     longest = max(p["slot"] / max(1, len(p["assets"])) for p in plan) + spec.get("crossfade", config.CROSSFADE)
     reel = Reel(assets, script, longest, config.STORYBOARD_FRAMES[fmt])
     reel.add(sorted((a for a, r in assets.items() if r["kind"] == "video"), key=lambda a: not assets[a].get("topic")))

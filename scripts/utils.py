@@ -55,7 +55,14 @@ def write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    for wait in (0.1, 0.3, 1.0, 0):       # Windows: a virus scanner may hold the file for a moment
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if not wait:
+                raise
+            time.sleep(wait)
 
 
 # ---------------------------------------------------------------------------

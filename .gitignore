@@ -1,6 +1,7 @@
 # generated
 temp/
 output/
+pending/
 __pycache__/
 *.pyc
 .venv/

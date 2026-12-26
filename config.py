@@ -141,6 +141,13 @@ ARCHIVE_TRUSTED_COLLECTIONS = ["prelinger", "ephemera", "fedflix", "nasa", "univ
 # Open (non-curated) Internet Archive search for VIDEO is off by default: user uploads
 # are sometimes mislabeled as CC (e.g. TV shows) and could trigger Content ID claims.
 ARCHIVE_OPEN_VIDEO_SEARCH = os.getenv("ARCHIVE_OPEN_VIDEO_SEARCH", "false").lower() == "true"
+# Pictures: only museums and libraries that release their own scans; community uploads often carry
+# a "public domain" label nobody checked.
+ARCHIVE_IMAGE_COLLECTIONS = ["clevelandart", "metropolitanmuseumofart-gallery", "brooklynmuseum",
+                             "flickrcommons", "smithsonian", "nasa", "usgovernmentdocuments"]
+# Films from 1978 on are copyrighted without any notice, so a "public domain" label on them is only
+# believed in these collections (government films, and home movies released by their owners).
+ARCHIVE_MODERN_OK = {"nasa", "fedflix", "usgovernmentdocuments", "home_movies", "prelinger"}
 
 # Internet Archive photo results: skip scanned paperwork, keep real pictures.
 ARCHIVE_IMAGE_EXCLUDE = ["files", "file", "document", "documents", "report", "memo",
@@ -280,6 +287,10 @@ MAX_STILL_SHARE = {"short": 0.0, "long": 0.06}
 # moments Gemini looks at when matching the pictures to the words.
 FRAME_MIN_LUMA, FRAME_MAX_LUMA, FRAME_MIN_CONTRAST = 34, 225, 20
 STORYBOARD_FRAMES = {"short": 60, "long": 150}
+# Every video gets the format that suits its content (scripts/formats.py); a format rests for this
+# many videos of the same length before it may be used again.
+FORMAT_REST = 4
+SHORT_FILM_HEIGHT = 0.42           # Shorts: the film fills at least this share of the screen height
 # Stories whose Wikipedia sources and public-domain films were tested. Used when the writer's own
 # ideas fail the checks, so a day is never lost.
 STORY_BANK_FILE = ASSETS_DIR / "story_bank.json"
@@ -427,22 +438,19 @@ FONT_CANDIDATES_BOLD = [
 # YouTube
 # ---------------------------------------------------------------------------
 YOUTUBE_PRIVACY = os.getenv("YOUTUBE_PRIVACY", "public")
-# Shown under the header for the last seconds of each Short ("" = off; "\n" = new line).
+# Shown under the header for the last seconds of each Short ("" = off; "\n" = new line). Its wording,
+# like the spoken invitations, changes from video to video (scripts/formats.py).
 # YouTube makes links in Shorts descriptions non-clickable, so the channel is named too.
 SHORT_END_LINE = "FULL VIDEO \u25B6 DESCRIPTION & CHANNEL\nSUBSCRIBE FOR MORE 1900s"
 SHORT_END_LINE_SECONDS = 4.5
-# Long videos: a warm subscribe invite after the channel line (segment 2) and a sign-off.
-LONG_SUBSCRIBE_LINE = ("If you love travelling back in time with us, subscribe, "
-                       "so you never miss a journey.")
-LONG_SIGN_OFF = ("If this took you back in time, subscribe, tell us what you think in the "
-                 "comments, and come back to the 1900s with us tomorrow.")
 SUBSCRIBE_BADGE = "\u25B6 SUBSCRIBE \u00B7 BACK TO THE 1900s"   # on screen as each invite is spoken
 SUBSCRIBE_BADGE_SECONDS = 6.0
-# Spoken by every narrated Short after its emotional closing line.
-SHORT_SIGN_OFF = ("The full story is in the description and on our channel. Subscribe, "
-                  "and come back to the 1900s with us.")
 # Real-footage Short (daily, after the long video): key film moments, edited with captions
 # that explain every shot and original music; no voice-over.
+# When YouTube refuses an upload because of its daily limit (or with --hold), the finished videos
+# wait here and the next daily run publishes them instead of making new ones.
+PENDING_FILE = STATE_DIR / "pending.json"
+PENDING_DIR = ROOT / "pending"     # where the workflow unpacks them
 RAW_SHORT = os.getenv("RAW_SHORT", "true").lower() == "true"
 RAW_CLIPS = 7                      # shots in the raw Short
 RAW_MIN_CLIPS = 4                  # fewer film moments than this -> skip the raw Short

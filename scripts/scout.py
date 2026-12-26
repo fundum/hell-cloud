@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
 from scripts import fetch_archive as fa  # noqa: E402
+from scripts import formats  # noqa: E402
 from scripts import storyboard as sb  # noqa: E402
 from scripts.utils import download, ffmpeg_bin, get_logger  # noqa: E402
 
@@ -245,7 +246,7 @@ def film_plan(script: dict, fmt: str, slots: list[float], f: "fa.Fetcher") -> li
     """The whole picture track from archival film, or None when it cannot be filled."""
     if not config.SCOUT or not config.GEMINI_API_KEY:
         return None
-    spec = config.FORMATS[fmt]
+    spec = formats.spec(fmt, script.get("style"))
     fade = spec.get("crossfade", config.CROSSFADE)
     plan = []
     for i, slot in enumerate(slots):

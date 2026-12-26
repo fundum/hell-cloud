@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
+from scripts import formats  # noqa: E402
 from scripts.utils import blocked_terms_in, get_logger, read_json, write_json  # noqa: E402
 
 log = get_logger("script")
@@ -81,31 +82,10 @@ MOCK_SCRIPT = {
 }
 
 
-LONG_FRAME_RULES = f"""CHANNEL FRAME (long videos): the channel takes viewers back in time.
-  * Segment 1 is the hook: the most gripping moment or question of the story, told so the
-    viewer must know how it ends (an open loop the video pays off later).
-  * Segment 2 must open with the channel line, spoken naturally:
-    "This is {config.CHANNEL_NAME}. Let's go back to <the year or decade>." then, in one
-    warm sentence, invite them: "{config.LONG_SUBSCRIBE_LINE}" and then put the viewer in
-    that moment (sights, sounds, prices, what people believed).
-  * The FINAL segment lands an emotional, peaceful reflection that connects the past to the
-    viewer's own life, then speaks the closing_thought as its own sentence(s) (for a quote:
-    "As <speaker> put it, ..."), then ends with exactly this sign-off:
-    "{config.LONG_SIGN_OFF}" Nothing after it."""
-
-
 SHORT_LENGTH_RULE = """LENGTH (Shorts): let the story decide. A simple, single-moment story
   stays tight (about 100-130 words, ~40-50 seconds). A rich story with real twists, people
   and consequences may run longer (up to 200 words, ~1 minute 30). Never pad to fill time:
   every sentence must earn its place, or viewers swipe away."""
-
-SHORT_FRAME_RULES = f"""SHORT ENDING (Shorts): the FINAL segment must leave the viewer moved.
-  * Land the story with one emotional, peaceful line that connects that moment in the past
-    to the viewer's own life (a tagline, a reflection, or the closing_thought itself; for a
-    quote: "As <speaker> put it, ...").
-  * Then end with exactly this sign-off: "{config.SHORT_SIGN_OFF}"
-  * The sign-off is the last sentence; nothing after it."""
-
 
 # ---------------------------------------------------------------------------
 # History helpers
@@ -146,6 +126,8 @@ def is_duplicate(script: dict, history: dict) -> str | None:
 def build_prompt(fmt: str, history: dict, avoid_note: str = "", theme: str | None = None,
                  stories: list[dict] | None = None) -> str:
     spec = config.FORMATS[fmt]
+    options = formats.allowed(fmt, history, _formats_of(stories))
+    seed = f"{date.today()}{fmt}{len(avoid_note)}"
     w_lo, w_hi = spec["words"]
     s_lo, s_hi = spec["segments"]
     past = [f"- {v.get('title')} [{v.get('topic_key', '')}]"
@@ -164,12 +146,11 @@ def build_prompt(fmt: str, history: dict, avoid_note: str = "", theme: str | Non
 
 Write {kind} that is the FULL STORY behind that Short: a deep dive on this ONE story,
 for viewers who just watched the Short and want everything. Do not drift to other stories.
-Structure it as 4-6 chapters, for example: cold-open hook, the world before, how it
-happened, the people involved, what went wrong or surprised everyone, what happened next,
-and why it still matters. Add fresh details, context, numbers and human moments the Short
+Structure it as 4-6 chapters built the way the STORY FORMAT you choose asks for (below), after a
+cold-open hook. Add fresh details, context, numbers and human moments the Short
 had no room for, and pay off the Short's hook early so returning viewers feel rewarded.
-Mark the first segment of every chapter with a "chapter" field: a 2-6 word chapter title
-(the cold open's chapter is "Intro").
+Mark the first segment of every chapter with a "chapter" field: a 2-6 word chapter title in the
+style of the chosen format (the cold open's chapter is "Intro").
 The title must be a NEW, longer-form title for the same story with the year hook
 (e.g. "1947: The Full Story of the Day New York Skied to Work"); it must not copy the Short's title.
 Use topic_key "{s.get("topic_key", "story")}-full".
@@ -225,6 +206,8 @@ political figures as the subject, policy debates, classified or leaked documents
 partisan propaganda, war atrocities. Historical context is fine in passing, but the story's
 centre must be culture, science, nature, daily life, inventions or wonder.
 
+{formats.menu(fmt, options)}
+
 Do NOT repeat any of these past stories (pick a clearly different story):
 {past_block}
 {avoid_note}
@@ -244,23 +227,24 @@ WRITING RULES
   Strong patterns: {json.dumps(config.TITLE_EXAMPLES[0])}, {json.dumps(config.TITLE_EXAMPLES[1])},
   "1936: The Last Thylacine Was Filmed - Watch What It Did", "1950s: The Kitchen That
   Cooked Dinner Before You Got Home".
-- Narration: ORIGINAL storytelling in second person / present-tense moments where it helps,
+- Narration: ORIGINAL storytelling, in the point of view and tense the chosen STORY FORMAT asks for,
   {w_lo}-{w_hi} words total, split into {s_lo}-{s_hi} segments of roughly equal length.
   {SHORT_LENGTH_RULE if fmt == "short" else ""}
-  Segment 1 is the HOOK: the very first sentence (max 14 words, spoken in the first
-  few seconds) must state the most surprising concrete detail of the story - no
-  scene-setting, no "imagine", no "in the early 1900s" warm-up.
-  {SHORT_FRAME_RULES if fmt == "short" else LONG_FRAME_RULES}
+  Segment 1 is the HOOK: the very first sentence (max 14 words, spoken in the first few
+  seconds) must grab at once with the most surprising concrete detail of the story, in the
+  manner of the chosen format (a clue, a time, a gesture, a promise, a line of a letter) -
+  no scene-setting, no "imagine", no "in the early 1900s" warm-up.
+  {formats.frame(fmt, seed)}
 - VOICE & FEELING (every video): take the listener back in time and let them FEEL it.
   * Immerse with the senses: what the street sounded like, the smell of coal smoke or fresh
     bread, the weight of a coat, the light in a kitchen, the price of a loaf.
   * Centre real, ordinary people (a mother, a mechanic, a child at the window) and their
     hopes, worries and small joys, so viewers see themselves and their own families in them.
     Only use real names when documented; otherwise describe people without inventing names.
-  * Gently connect past and present ("Your great-grandparents may have stood in a line
-    just like this one.") and leave room for wonder, nostalgia and quiet warmth.
-  * Calm, peaceful rhythm: gentle sentences that flow, soft transitions ("And then...",
-    "Picture this..."), a pause-worthy line at the end of each chapter. Never shouty, never
+  * Gently connect past and present, in new words every time, and leave room for wonder,
+    nostalgia and quiet warmth.
+  * Calm, peaceful rhythm: gentle sentences that flow, soft transitions that are never the same
+    twice, a pause-worthy line at the end of each chapter. Never shouty, never
     clickbait in the narration, no fear-mongering; emotion comes from truth, not drama.
   {"* Shorts: the hook stays sharp and surprising, then settle into the same warm voice." if fmt == "short" else "* Long videos: take your time; let scenes breathe, and end on a tender, reflective note."}
   Plain spoken English, short sentences, no lists, no stage directions, no emojis,
@@ -312,6 +296,7 @@ WRITING RULES
 
 Return ONLY a JSON object with exactly these keys:
 {{"title_options": [str, str, str, str, str], "title": str, "year": str, "theme": one of {list(config.THEMES)}, "topic_key": str,
+ "story_format": one of {json.dumps(options)},
  "hook": str, "thumbnail_text": str, "thumbnail_style": str, "thumbnail_masthead": str, "thumbnail_focus": str, "screen_hook": str,
  "closing_thought": {{"type": str, "text": str, "by": str}},
  "narration_segments": [{{"text": str, "visual": str, "chapter": str (optional)}}, ...],
@@ -465,7 +450,8 @@ def _lengthen(script: dict, sources: str) -> dict:
                 continue
             prompt = f"""This is part of the narration of a calm, emotional history documentary: "{script.get('title', '')}".
 Rewrite each numbered part so that it has {target}-{target + 15} words. Keep its meaning, its place in the story and
-its warm, simple spoken style (short sentences, "imagine", "picture"). Add detail, scene and feeling, but NO fact
+its warm, simple spoken style: short sentences, the same point of view and tense as the original. Begin the parts
+differently from one another and do not use "imagine" or "picture this". Add detail, scene and feeling, but NO fact
 that is not in the part itself or in the SOURCES, and never exaggerate a number, distance, size or time. Do not greet, do not repeat other parts, do not end the story early.
 
 THE WHOLE STORY SO FAR:
@@ -543,10 +529,7 @@ def validate(script: dict, fmt: str) -> dict:
         raise ValueError(f"narration length {words} words is far outside {lo}-{hi}")
     if fmt == "short" and words > hi * 1.12:  # keep Shorts under ~1:30
         raise ValueError(f"Short narration too long: {words} words; keep it under {hi}")
-    if fmt == "short" and config.SHORT_SIGN_OFF.split(".")[0].lower() not in segs[-1]["text"].lower():
-        segs[-1]["text"] = segs[-1]["text"].rstrip() + " " + config.SHORT_SIGN_OFF
-    if fmt == "long" and "subscribe" not in segs[-1]["text"].lower():
-        segs[-1]["text"] = segs[-1]["text"].rstrip() + " " + config.LONG_SIGN_OFF
+    formats.finish(script, fmt)
     if fmt == "long" and words < lo * 0.8:  # keep long videos past 8 minutes (mid-roll ads)
         raise ValueError(f"narration too short for an 8+ minute video: {words} words; write at least {lo}")
     script["title"] = pick_title(script)
@@ -609,16 +592,24 @@ def checked(script: dict, fmt: str) -> dict:
 
     script = verify(script, fmt)
     if script.get("fact_check", {}).get("verdict") == "fixed":
-        keep = {k: script[k] for k in ("theme", "source_topics", "fact_check", "bank") if k in script}
+        keep = {k: script[k] for k in ("theme", "source_topics", "fact_check", "bank", "story_format", "style")
+                if k in script}
         script = validate(script, fmt)
         script.update(keep)
     return script
 
 
-def load(path: Path, fmt: str) -> dict:
+def _formats_of(stories: list[dict] | None) -> tuple[str, ...]:
+    """Formats that told the same story today: the long video is not built like its Short."""
+    return tuple(s["story_format"] for s in stories or [] if s.get("story_format"))
+
+
+def load(path: Path, fmt: str, stories: list[dict] | None = None) -> dict:
     """Use a hand-written or corrected script instead of drafting one; it passes the same
-    validation and fact check."""
-    script = checked(validate(read_json(path), fmt), fmt)
+    validation and fact check. Its "story_format", if it names one, is kept."""
+    script = validate(read_json(path), fmt)
+    script["fixed_format"] = bool(script.get("story_format"))
+    script = checked(formats.assign(script, fmt, load_history(), _formats_of(stories)), fmt)
     write_json(config.SCRIPT_FILE, script)
     log.info("Script loaded: %s (%d words)", script["title"], script["word_count"])
     return script
@@ -635,6 +626,8 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
         script["format"] = fmt
         if theme in config.THEMES:
             script["theme"] = theme
+        formats.assign(script, fmt, history)
+        SESSION_VIDEOS.append({"topic_key": f"mock-{len(SESSION_VIDEOS)}", "format": fmt, "style": script["style"]})
         write_json(config.SCRIPT_FILE, script)
         log.info("Mock script written: %s", script["title"])
         return script
@@ -686,9 +679,10 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
                 if story_films(script) < config.MIN_STORY_FILMS:
                     raise ValueError("there is no public-domain FILM about that story, only photos; choose one "
                                      "that was surely filmed")
-            script = checked(script, fmt)
+            script = checked(formats.assign(script, fmt, history, _formats_of(stories)), fmt)
             write_json(config.SCRIPT_FILE, script)
-            SESSION_VIDEOS.append({"title": script["title"], "topic_key": script["topic_key"]})
+            SESSION_VIDEOS.append({"title": script["title"], "topic_key": script["topic_key"], "format": fmt,
+                                   "style": script["style"]})
             log.info("Script ready: %s (%d words, %d segments)", script["title"],
                      script["word_count"], len(script["narration_segments"]))
             return script

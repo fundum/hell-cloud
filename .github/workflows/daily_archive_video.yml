@@ -32,9 +32,14 @@ on:
         description: "Build the video but skip the upload"
         type: boolean
         default: false
+      hold:
+        description: "Daily mode: build now, let the next daily run publish the videos"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  actions: read      # fetch finished videos that wait in an earlier run's artifact
 
 concurrency:
   group: archive-video
@@ -82,6 +87,21 @@ jobs:
       - name: Environment check
         run: python main.py --check
 
+      - name: Fetch finished videos that wait to be published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f state/pending.json ] && [ "${{ inputs.dry_run }}" != "true" ] && [ "${{ inputs.hold }}" != "true" ]; then
+            RUN=$(python -c "import json; print(json.load(open('state/pending.json'))['run'])")
+            ART=$(python -c "import json; print(json.load(open('state/pending.json'))['artifact'])")
+            for i in 1 2 3; do
+              rm -rf pending
+              gh run download "$RUN" --name "$ART" --dir pending && break
+              sleep 10
+            done
+            ls -R pending | head -n 40 || true
+          fi
+
       - name: Build (and upload) video
         env:
           SCRIPTS: ${{ inputs.scripts }}
@@ -94,6 +114,7 @@ jobs:
             ARGS="$ARGS --format ${{ inputs.format || 'short' }}"
           fi
           if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          if [ "${{ inputs.hold }}" = "true" ]; then ARGS="$ARGS --hold"; fi
           python main.py $ARGS
 
       - name: Upload output as artifact
@@ -104,7 +125,7 @@ jobs:
           path: |
             output/
             temp/script.json
-          retention-days: 7
+          retention-days: 14
           if-no-files-found: ignore
 
       - name: Upload contact sheets
@@ -121,7 +142,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state/history.json
+          git add -A state
           if git diff --cached --quiet; then echo "No history change"; exit 0; fi
           git commit -m "chore: record video in history [skip ci]"
           for i in 1 2 3; do

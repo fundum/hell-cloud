@@ -8,6 +8,25 @@ A zero-cost pipeline that writes, narrates, assembles and uploads 20th-century a
 2. One **long-form video** (1920x1080, 8–10 minutes) that tells the **full story** behind that Short in 4–6 chapters, with YouTube chapter timestamps in the description.
 3. One **real-footage Short** with no voice-over, edited into a new piece so it is not "reused content": the story's most important film moments (Gemini vision ranks frames from the whole video; each cut starts just before its key moment, the strongest one opens and freezes for a beat), slow push-in / pull-out moves on every shot, a caption on every shot that explains what you see with context from the story (Gemini vision looks at each shot), the closing question as an end card, and an **original music score composed in code for each video** (`scripts/music.py`, so no licences and no Content ID claims) under the projector sound. It reuses the long video's footage, so it needs no extra downloads. Set `RAW_SHORT=false` to turn it off, `RAW_MUSIC=false` for projector sound only.
 
+**No two videos are built the same** ([scripts/formats.py](scripts/formats.py)): the writer looks at the content and picks the story format that suits it, from the ones not used in the last `FORMAT_REST` videos.
+
+| Story format | Suits | Music |
+|---|---|---|
+| `one_day` | everyday life, hour by hour | warm |
+| `mystery` | a strange object or film: clues, then the answer | curious |
+| `countdown` | an event with a clear timeline | rising |
+| `portrait` | one real person | wistful |
+| `promise_and_truth` | predictions, concept cars, adverts | hopeful |
+| `life_of_a_thing` | an object that came, was loved and vanished | warm |
+| `step_by_step` | a hidden system, hand to hand | curious |
+| `letter` | something lost, spoken as a letter | wistful |
+| `five_small_things` | a rich place seen through its details | hopeful |
+| `then_and_now` | what we still do, but differently | warm |
+
+The format sets the structure, opening, chapter titles, pace and music mood. The look (seven of them: fonts, header, caption colours, film grade, transitions, chapter cards), the narrator (six voices) and the wording of the invitations rotate as well, and never repeat back to back. The real-footage Short has five cuts of its own: explained, a guessing game, slow, numbered, a diary. The long video never uses the format of its Short. A script file can fix its format with `"story_format"`. What was used is kept in `state/history.json`.
+
+**Finished videos are never lost:** YouTube limits how many videos a channel may upload in a day. When it refuses one, the finished video stays in the run's artifact, `state/pending.json` remembers it, and the next daily run publishes it instead of making new videos. `--hold` (workflow input `hold`) uses the same queue on purpose: build now, look at the `sheets-N` artifact, let the next daily run publish.
+
 **Fact check before publishing:** every script (Short, long video, and the real-footage Short's titles and captions) goes through `scripts/fact_check.py` before anything is rendered. Gemini compares it with the Wikipedia articles on the story (plus Google Search when the quota allows): years, names, places, numbers, quotes, whether the footage claimed could exist (e.g. no film of an animal after its extinction), and whether an advert or prototype is being told as if it really worked. Atmosphere, reflections and questions are storytelling and are left alone. Small errors are corrected and re-checked; a false or unsupported premise rejects the story and a new one is written. After rendering, a video whose picture or sound does not run the full length is refused too. If the checker can't be reached, nothing is published (`FACT_CHECK_REQUIRED=false` to publish anyway).
 
 **Film first, photos last:** a Short's story is only accepted when real film about it exists in the archives (`MIN_STORY_FILMS`). The scout (`scripts/scout.py`) looks through 20-30 whole films about the story and its years, using the small preview frames the Internet Archive publishes for every 30-60 seconds of film. Gemini describes each moment, matches the descriptions to the narration and picks the opening; parts that nothing fits get another search. Only the chosen seconds are downloaded, each shot starts after a scene change, and no moment is shown twice. When there is too little to choose from, the older clip-by-clip method takes over (films about the story, other parts of them, then everyday film of the same years). Photos are the last resort: never in Shorts, at most 6% of a long video's shots (`MAX_STILL_SHARE`).
@@ -35,11 +54,11 @@ Both upload straight away and YouTube publishes each at its time, so nothing wai
 - Videos are added to playlists automatically (created if missing): Shorts go into "1900s in 60 Seconds", real-footage Shorts into "Real Footage: The 1900s, Explained"; long videos go into "Full Stories: Back to the 1900s" plus their theme's playlist.
 - One-time: `python scripts\youtube_uploader.py --brand-channel` sets the channel description and keywords from `config.py`.
 
-**Cross-links:** each Short ends with "FULL VIDEO ▶ DESCRIPTION & CHANNEL / SUBSCRIBE FOR MORE 1900s" on screen, and once the long video uploads, the Short's description gets "▶ Full story (8 min): <link>" at the top. The long video's description links back to the Short. To add the link by hand: `python scripts\youtube_uploader.py --link-full LONG_ID SHORT_ID`.
+**Cross-links:** each Short ends with a line on screen that points to the full video and the channel, and once the long video uploads, the Short's description gets "▶ Full story: <link>" at the top. The long video's description links back to the Short. To add the link by hand: `python scripts\youtube_uploader.py --link-full LONG_ID SHORT_ID`.
 
 That's 3 uploads a day, about 5,300 units of the YouTube API's default free quota of 10,000 units a day.
 
-**Built for Shorts retention:** each Short opens on the most striking clip (chosen by Gemini vision) with the surprising fact in the first sentence, runs as long as the story needs (about 40 seconds for a simple story, up to 1:30 for a rich one, never padded) with roughly 4-second shots. It ends with one emotional line that connects the past to the viewer's life (shown as a card when it is the closing question or quote), then the spoken sign-off "The full story is in the description and on our channel. Subscribe, and come back to the 1900s with us." (`SHORT_SIGN_OFF` in `config.py`). When a well-documented story happened on today's date, Gemini may pick it as an "on this day" story.
+**Built for Shorts retention:** each Short opens on the most striking clip (chosen by Gemini vision) with the surprising fact in the first sentence, runs as long as the story needs (about 40 seconds for a simple story, up to 1:30 for a rich one, never padded) with roughly 4-second shots. It ends with one emotional line that connects the past to the viewer's life (shown as a card when it is the closing question or quote), then a spoken invitation to the full video and to subscribe, in new words each time. When a well-documented story happened on today's date, Gemini may pick it as an "on this day" story.
 
 **Moving footage comes first.** Each shot tries to get a real archival film clip (Internet Archive / Prelinger, NASA, Wikimedia Commons) before it falls back to a still photo. It tries every search phrase in the story, then reuses spare cuts from clips it already found; a still photo with Ken Burns motion is the last resort. It pulls 24 seconds from each film, so one clip can supply up to 6 different cuts. A photo appears only when no clip found for the story has any unused footage left.
 
@@ -63,6 +82,8 @@ Gemini can pick any story from 1900–1999 across three themes, and it may blend
 Gemini writes 5 title options and keeps the strongest. Every title is 40–65 characters, opens a curiosity gap with a surprising specific detail, and promises only what the video delivers. Shorts have a white header box pinned at the top, holding a short all-caps hook that Gemini writes with one keyword in magenta (for example "SHE WOKE LONDON WITH *PEAS*"), plus bold italic uppercase captions where the spoken word lights up in yellow, cyan, pink or lime. The font is Montserrat (SIL Open Font License, included in `assets/fonts/`). Every title opens with a year or decade hook, for example *"1958: What a Normal Day in Bombay Looked Like"*. `state/history.json` exists only to stop the same story from being made twice.
 
 **Guardrail (light touch):** no political or confidential/classified subjects. That rules out elections, politicians as the subject, policy debates, leaks, espionage and propaganda. The prompt says so, and a keyword check (`BLOCKED_TERMS` in `config.py`) runs on both the topic and every media title.
+
+**Copyright safety:** films come only from curated collections (Prelinger, newsreels, government films), never from open community uploads; films from 1978 on are taken only where the label can be trusted; pictures only from museums, libraries, NASA and Wikimedia Commons; the original sound of every film is removed and the music is composed for each video.
 
 **Licensing:** the pipeline only downloads items marked Public Domain, CC0 or CC BY. CC BY-SA is opt-in with `ALLOW_CC_BY_SA=true`. Anything without a clear licence is skipped. Each item's source URL, title and licence is written to `output/credits.txt` and appended to the YouTube description.
 
