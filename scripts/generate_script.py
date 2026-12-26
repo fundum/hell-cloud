@@ -466,7 +466,7 @@ def _lengthen(script: dict, sources: str) -> dict:
             prompt = f"""This is part of the narration of a calm, emotional history documentary: "{script.get('title', '')}".
 Rewrite each numbered part so that it has {target}-{target + 15} words. Keep its meaning, its place in the story and
 its warm, simple spoken style (short sentences, "imagine", "picture"). Add detail, scene and feeling, but NO fact
-that is not in the part itself or in the SOURCES. Do not greet, do not repeat other parts, do not end the story early.
+that is not in the part itself or in the SOURCES, and never exaggerate a number, distance, size or time. Do not greet, do not repeat other parts, do not end the story early.
 
 THE WHOLE STORY SO FAR:
 {chr(10).join(f"{k}: {s.get('text', '')}" for k, s in enumerate(segs))}

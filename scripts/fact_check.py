@@ -37,6 +37,9 @@ WHAT TO CHECK (facts):
 - Years and dates: the year in the title/hook must be when the event happened or when the
   footage was filmed. Decades must be right.
 - Names, places, numbers, firsts/records, causes and outcomes.
+- Exaggerated size, distance, time or amount, even inside a poetic sentence ("millions of
+  miles away" for the Moon, which is about 240,000 miles; "thousands of years" for decades).
+  Read every segment once just for these.
 - Quotes: only real, well-documented quotes with the right speaker. A misattributed or
   invented quote is an error.
 - Footage claims: "rare footage", "real footage", "filmed" etc. are fine as framing, but what
