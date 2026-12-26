@@ -611,6 +611,8 @@ def load(path: Path, fmt: str, stories: list[dict] | None = None) -> dict:
     script["fixed_format"] = bool(script.get("story_format"))
     script = checked(formats.assign(script, fmt, load_history(), _formats_of(stories)), fmt)
     write_json(config.SCRIPT_FILE, script)
+    SESSION_VIDEOS.append({"title": script["title"], "topic_key": script["topic_key"], "format": fmt,
+                           "style": script["style"]})
     log.info("Script loaded: %s (%d words)", script["title"], script["word_count"])
     return script
 
