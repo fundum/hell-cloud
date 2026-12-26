@@ -127,18 +127,36 @@ def build_description(script: dict, credit_lines: list[str], fmt: str,
     return text.replace("<", "").replace(">", "")[:4900]
 
 
+def full_video_comment(title: str, video_id: str) -> str:
+    """Shorts: name and link of the full video. YouTube shows links in Shorts comments as plain
+    text, so the exact title is there to be found on the channel or in search."""
+    return f"\u25B6 FULL VIDEO: \u201c{title}\u201d\nhttps://youtu.be/{video_id}\n(also on our channel page)"
+
+
 def channel_comment(script: dict) -> str:
-    """The channel's own first comment: the closing question/quote, inviting replies."""
+    """The channel's own first comment: the full video (Shorts), then the closing question/quote."""
+    full = script.get("full_video") or {}
+    lead = full_video_comment(full["title"], full["id"]) if full.get("id") else ""
     ct = script.get("closing_thought") or {}
     text = str(ct.get("text", "")).strip()
     if not text:
-        return ""
+        return lead
     if ct.get("type") == "quote" and ct.get("by"):
         head = f"\u201c{text.strip(chr(34))}\u201d - {ct['by']}\n\nWhat does this make you feel?"
     else:
         head = f"\U0001F4AC {text}"
-    return (f"{head} Tell us below \U0001F447\n\nIf this took you back in time, subscribe for a "
+    return (f"{lead}\n\n" if lead else "") + (f"{head} Tell us below \U0001F447\n\nIf this took you back in time, subscribe for a "
             f"new story from the 1900s every day. {config.CHANNEL_HASHTAG}")
+
+
+def add_full_video_to_comments(short_ids: list[str], long_script: dict) -> None:
+    """The long video is uploaded after its Short: put its name and link in the Short's waiting comment."""
+    history = read_json(config.HISTORY_FILE, default={"videos": []}) or {"videos": []}
+    lead = full_video_comment(long_script["title"], long_script["video_id"])
+    for v in history.get("videos", []):
+        if v.get("video_id") in short_ids and not v.get("commented") and "FULL VIDEO" not in v.get("comment", ""):
+            v["comment"] = f"{lead}\n\n{v.get('comment', '')}".strip()
+    write_json(config.HISTORY_FILE, history)
 
 
 def post_channel_comments() -> None:
@@ -284,6 +302,7 @@ def run_raw(args: argparse.Namespace, long_script: dict, publish_at: datetime | 
     credits = fetch_archive.credit_lines(assets)
     description = build_description(raw, credits, "short")
     if long_script.get("video_id"):
+        raw["full_video"] = {"id": long_script["video_id"], "title": long_script["title"]}
         description = f"\u25B6 Full story (8 min): https://youtu.be/{long_script['video_id']}\n\n{description}"
     meta = {"title": raw["title"], "description": description, "tags": video_tags(raw), "format": "short",
             "year": raw.get("year"), "theme": raw.get("theme"), "topic_key": raw["topic_key"],
@@ -370,6 +389,7 @@ def run_daily(args: argparse.Namespace) -> int:
             from scripts import youtube_uploader
 
             youtube_uploader.link_full_video(short_ids, long_script["video_id"])
+            add_full_video_to_comments(short_ids, long_script)
         archive_outputs("long_full_story" if len(themes) == 1 else "long_compilation")
     except Exception as exc:
         failures += 1
@@ -382,6 +402,8 @@ def run_daily(args: argparse.Namespace) -> int:
         except Exception as exc:
             failures += 1
             log.exception("Raw-footage Short failed: %s", exc)
+    if not args.dry_run:
+        post_channel_comments()     # anything already public (videos without a slot go live at once)
     log.info("Daily batch finished: %d Shorts, %d failure(s)", len(done), failures)
     return 0 if failures == 0 else (2 if failures < len(themes) + 1 else 1)
 

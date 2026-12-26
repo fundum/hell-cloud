@@ -12,7 +12,7 @@ A zero-cost pipeline that writes, narrates, assembles and uploads 20th-century a
 
 **Film first, photos last:** a Short's story is only accepted when real film about it exists in the archives (`MIN_STORY_FILMS`). Shots come from films about the story, then other parts of those same films, then real film of everyday life from the same years. Photos are used only when all of that runs out: never in Shorts, at most 6% of a long video's shots (`MAX_STILL_SHARE`). Then the film-editor step (`scripts/storyboard.py`) drops black, faded and title-card moments, and Gemini looks at the rest next to the narration to match pictures to words and pick the opening shot.
 
-**Channel comments:** each daily run posts the channel's own comment (the video's closing question plus a subscribe invite) on the previous day's videos once they are public. The API can't pin comments: pin them in YouTube Studio.
+**Channel comments:** each daily run posts the channel's own comment on the previous day's videos once they are public: on Shorts the full video's name and link first, then the closing question and a subscribe invite. (YouTube shows links in Shorts comments as plain text, which is why the name is there too.) The API can't pin comments: pin them in YouTube Studio.
 
 Each video goes public at a **peak viewing hour**. The long video goes first, so the Short's link to it works as soon as the Short is live:
 
