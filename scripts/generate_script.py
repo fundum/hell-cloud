@@ -24,8 +24,11 @@ log = get_logger("script")
 
 SYSTEM_INSTRUCTION = f"""You are the head writer of "{config.CHANNEL_NAME}", a YouTube channel that
 brings real 20th-century archival footage and photographs back to life with warm, curious,
-original documentary storytelling. You write narration that sounds like a great museum
-guide: vivid, specific, accurate, never sensational filler. You never invent quotes, names,
+original documentary storytelling. Your narration feels like a warm, gentle voice taking the
+listener by the hand and walking them back in time: calm, unhurried, full of feeling and
+small human details, the kind of voice people find peaceful to listen to at the end of a
+long day. You make viewers feel connected to the ordinary people who lived these moments.
+Vivid, specific and accurate - never sensational filler, never melodrama. You never invent quotes, names,
 numbers or events; when a detail is uncertain you say so ("reportedly", "records suggest").
 """
 
@@ -57,6 +60,8 @@ MOCK_SCRIPT = {
                  "You are seeing the moment the whole world shared one picture at the same time.",
          "visual": "Earth seen from Apollo 11"},
     ],
+    "closing_thought": {"type": "question", "by": "",
+                        "text": "What moment today will people in 2080 remember watching together?"},
     "search_queries": ["Apollo 11", "Saturn V launch 1969", "lunar module", "mission control 1969",
                        "Apollo 11 television", "Earthrise"],
     "description": "In July 1969 a grainy, slow-scan television picture travelled from the Moon to "
@@ -65,6 +70,16 @@ MOCK_SCRIPT = {
     "tags": ["Apollo 11", "1969", "moon landing", "NASA history", "vintage TV", "space history",
              "archival footage", "20th century", "history documentary"],
 }
+
+
+LONG_FRAME_RULES = f"""CHANNEL FRAME (long videos): the channel takes viewers back in time.
+  * Segment 1 is the hook. Segment 2 must open with the channel line, spoken naturally:
+    "This is {config.CHANNEL_NAME}. Let's go back to <the year or decade>." and then
+    put the viewer in that moment (sights, sounds, prices, what people believed).
+  * The FINAL segment lands a satisfying reflection, then speaks the closing_thought as its
+    own sentence(s) (for a quote: "As <speaker> put it, ..."), then ends with exactly this
+    sign-off: "Tell us what you think in the comments, and come back to the 1900s with us
+    tomorrow." No "like and subscribe"."""
 
 
 # ---------------------------------------------------------------------------
@@ -114,8 +129,27 @@ def build_prompt(fmt: str, history: dict, avoid_note: str = "", theme: str | Non
     themes = "\n".join(f'{i}. "{t["label"]}" (id: {k}): {t["brief"]}'
                        for i, (k, t) in enumerate(config.THEMES.items(), 1))
     kind = ("a vertical YouTube Short (about 50 seconds)" if fmt == "short"
-            else "a long-form YouTube documentary (about 9-10 minutes)")
-    if stories:
+            else "a long-form YouTube documentary (about 8-10 minutes)")
+    if stories and len(stories) == 1:
+        s = stories[0]
+        task = f"""Today is {date.today().isoformat()}. Today's channel Short told this TRUE
+20th-century story:
+"{s["title"]}" - {s.get("hook", "")}
+(Short narration, for reference: {" ".join(g.get("text", "") for g in s.get("narration_segments", []))[:1500]})
+
+Write {kind} that is the FULL STORY behind that Short: a deep dive on this ONE story,
+for viewers who just watched the Short and want everything. Do not drift to other stories.
+Structure it as 4-6 chapters, for example: cold-open hook, the world before, how it
+happened, the people involved, what went wrong or surprised everyone, what happened next,
+and why it still matters. Add fresh details, context, numbers and human moments the Short
+had no room for, and pay off the Short's hook early so returning viewers feel rewarded.
+Mark the first segment of every chapter with a "chapter" field: a 2-6 word chapter title
+(the cold open's chapter is "Intro").
+The title must be a NEW, longer-form title for the same story with the year hook
+(e.g. "1947: The Full Story of the Day New York Skied to Work"); it must not copy the Short's title.
+Use topic_key "{s.get("topic_key", "story")}-full".
+"""
+    elif stories:
         listed = "\n".join(f'{i}. "{s["title"]}" - {s.get("hook", "")}' for i, s in enumerate(stories, 1))
         task = f"""Today is {date.today().isoformat()}. Today's channel Shorts told these TRUE
 20th-century stories:
@@ -182,7 +216,19 @@ WRITING RULES
   Segment 1 is the HOOK: the very first sentence (max 14 words, spoken in the first
   few seconds) must state the most surprising concrete detail of the story - no
   scene-setting, no "imagine", no "in the early 1900s" warm-up.
-  {"LOOP ENDING (Shorts): the final sentence must flow naturally back into the first sentence, so a viewer who keeps watching hears one continuous thought when the Short replays (e.g. last line '...which is how one woman ended up waking all of London -' leading into the first line 'with nothing but dried peas.'). No 'like and subscribe'." if fmt == "short" else "The last segment lands a satisfying reflection (no 'like and subscribe')."}
+  {"LOOP ENDING (Shorts): the final sentence must flow naturally back into the first sentence, so a viewer who keeps watching hears one continuous thought when the Short replays (e.g. last line '...which is how one woman ended up waking all of London -' leading into the first line 'with nothing but dried peas.'). No 'like and subscribe'." if fmt == "short" else LONG_FRAME_RULES}
+- VOICE & FEELING (every video): take the listener back in time and let them FEEL it.
+  * Immerse with the senses: what the street sounded like, the smell of coal smoke or fresh
+    bread, the weight of a coat, the light in a kitchen, the price of a loaf.
+  * Centre real, ordinary people (a mother, a mechanic, a child at the window) and their
+    hopes, worries and small joys, so viewers see themselves and their own families in them.
+    Only use real names when documented; otherwise describe people without inventing names.
+  * Gently connect past and present ("Your great-grandparents may have stood in a line
+    just like this one.") and leave room for wonder, nostalgia and quiet warmth.
+  * Calm, peaceful rhythm: gentle sentences that flow, soft transitions ("And then...",
+    "Picture this..."), a pause-worthy line at the end of each chapter. Never shouty, never
+    clickbait in the narration, no fear-mongering; emotion comes from truth, not drama.
+  {"* Shorts: the hook stays sharp and surprising, then settle into the same warm voice." if fmt == "short" else "* Long videos: take your time; let scenes breathe, and end on a tender, reflective note."}
   Plain spoken English, short sentences, no lists, no stage directions, no emojis,
   no markdown, spell numbers the way a narrator would say them.
 - For EVERY segment give a "visual": a short, concrete archive search phrase (2-4 words)
@@ -201,12 +247,19 @@ WRITING RULES
   the whole video. Punchy and intriguing, like a tabloid headline or "POV:" line, honest to
   the story. Wrap exactly ONE key word in asterisks for colour emphasis.
   e.g. "SHE WOKE LONDON WITH *PEAS*", "POV: YOUR ALARM CLOCK IS A *PERSON*".
+- "closing_thought": something that makes the viewer stop and think about the story and their
+  own life, and want to answer in the comments. {"It is NOT spoken in the Short; it goes in the description." if fmt == "short" else "The final segment speaks it (see CHANNEL FRAME)."}
+  {{"type": "question" | "idea" | "quote", "text": str, "by": str}}. Prefer a question
+  (e.g. "Would you have trusted a machine to raise your baby?"). Use "quote" ONLY for a real,
+  well-documented quote from the story's era with a known speaker (put the speaker in "by");
+  never invent or paraphrase a quote. "by" is "" for questions and ideas.
 - "year": the year or decade shown in the title, e.g. "1958" or "1920s".
 - "topic_key": short kebab-case slug identifying this exact story.
 
 Return ONLY a JSON object with exactly these keys:
 {{"title_options": [str, str, str, str, str], "title": str, "year": str, "theme": one of {list(config.THEMES)}, "topic_key": str,
  "hook": str, "thumbnail_text": str, "screen_hook": str,
+ "closing_thought": {{"type": str, "text": str, "by": str}},
  "narration_segments": [{{"text": str, "visual": str, "chapter": str (optional)}}, ...],
  "search_queries": [str, ...], "description": str, "tags": [str, ...]}}"""
 
@@ -350,6 +403,8 @@ def validate(script: dict, fmt: str) -> dict:
     lo, hi = config.FORMATS[fmt]["words"]
     if words < lo * 0.6 or words > hi * 1.6:
         raise ValueError(f"narration length {words} words is far outside {lo}-{hi}")
+    if fmt == "long" and words < lo * 0.8:  # keep long videos past 8 minutes (mid-roll ads)
+        raise ValueError(f"narration too short for an 8+ minute video: {words} words; write at least {lo}")
     script["title"] = pick_title(script)
     script["description"] = re.sub(r"[<>]", "", str(script["description"])).strip()
     tags = script.get("tags") or []
@@ -372,6 +427,20 @@ def validate(script: dict, fmt: str) -> dict:
     script["thumbnail_text"] = str(script.get("thumbnail_text") or script["hook"])[:60]
     hook = re.sub(r"[<>{}\\]", "", str(script.get("screen_hook") or script["thumbnail_text"])).strip()
     script["screen_hook"] = " ".join(hook.split()[:9]).upper()
+    ct = script.get("closing_thought")
+    if isinstance(ct, str):
+        ct = {"type": "question" if ct.strip().endswith("?") else "idea", "text": ct}
+    if not isinstance(ct, dict) or not str(ct.get("text", "")).strip():
+        ct = {}
+    if ct:
+        kind = str(ct.get("type", "")).lower()
+        by = re.sub(r"[<>{}\\]", "", str(ct.get("by") or "")).strip()[:60]
+        if kind == "quote" and not by:  # an unattributed "quote" is not allowed
+            kind = "idea"
+        ct = {"type": kind if kind in ("question", "idea", "quote") else "idea",
+              "text": re.sub(r"[<>{}\\]", "", re.sub(r"\s+", " ", str(ct["text"]))).strip()[:220],
+              "by": by if kind == "quote" else ""}
+    script["closing_thought"] = ct
     script["format"] = fmt
     script["word_count"] = words
     hits = blocked_terms_in(script["title"], script["hook"], script["description"], script["tags"])
@@ -403,7 +472,10 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
             script = validate(_parse_json(raw), fmt)
             if theme in config.THEMES and not stories:
                 script["theme"] = theme
-            if stories:
+            if stories and len(stories) == 1:
+                script["theme"] = stories[0].get("theme", "deep-dive")
+                script["source_topics"] = [stories[0].get("topic_key")]
+            elif stories:
                 script["theme"] = "compilation"
                 script["source_topics"] = [s.get("topic_key") for s in stories]
             if stories and sum(1 for g in script["narration_segments"] if g.get("chapter")) < 3:
@@ -419,8 +491,12 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
         except (ValueError, json.JSONDecodeError) as exc:
             last_err = exc
             log.warning("Attempt %d rejected: %s", i, exc)
-            avoid_note = (f"\nYour previous answer was rejected ({exc}). Pick a different, "
-                          "clearly non-political story and follow every rule exactly.")
+            if stories:  # the long video must stay on the day's story; just fix the problem
+                avoid_note = (f"\nYour previous answer was rejected ({exc}). Keep the SAME story, "
+                              "fix that problem and follow every rule exactly.")
+            else:
+                avoid_note = (f"\nYour previous answer was rejected ({exc}). Pick a different, "
+                              "clearly non-political story and follow every rule exactly.")
     raise RuntimeError(f"Could not get a valid script after {attempts} attempts: {last_err}")
 
 

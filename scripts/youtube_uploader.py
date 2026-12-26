@@ -178,7 +178,7 @@ def link_full_video(short_ids: list[str], long_id: str) -> list[str]:
     from googleapiclient.errors import HttpError
 
     yt = build("youtube", "v3", credentials=load_credentials(), cache_discovery=False)
-    line = f"▶ Watch the full story: https://youtu.be/{long_id}"
+    line = f"▶ Full story (8 min): https://youtu.be/{long_id}"
     done = []
     for vid in short_ids:
         try:
@@ -199,6 +199,58 @@ def link_full_video(short_ids: list[str], long_id: str) -> list[str]:
         except HttpError as exc:  # e.g. a token without the edit permission
             log.warning("Could not update description of %s: %s", vid, str(exc)[:200])
     return done
+
+
+def add_to_playlists(video_id: str, names: list[str]) -> list[str]:
+    """Add a video to the channel's playlists with these titles, creating missing ones
+    (public). Never raises: playlist trouble must not break a run."""
+    from googleapiclient.discovery import build
+
+    added = []
+    try:
+        yt = build("youtube", "v3", credentials=load_credentials(), cache_discovery=False)
+        existing, token = {}, None
+        while True:
+            resp = yt.playlists().list(part="snippet", mine=True, maxResults=50, pageToken=token).execute()
+            for it in resp.get("items", []):
+                existing.setdefault(it["snippet"]["title"], it["id"])
+            token = resp.get("nextPageToken")
+            if not token:
+                break
+        for name in names:
+            try:
+                pid = existing.get(name)
+                if not pid:
+                    pid = yt.playlists().insert(part="snippet,status", body={
+                        "snippet": {"title": name[:150], "defaultLanguage": config.YOUTUBE_LANGUAGE,
+                                    "description": f"{config.CHANNEL_NAME}: {config.CHANNEL_TAGLINE}."},
+                        "status": {"privacyStatus": "public"}}).execute()["id"]
+                    existing[name] = pid
+                    log.info("Created playlist '%s'", name)
+                yt.playlistItems().insert(part="snippet", body={"snippet": {
+                    "playlistId": pid, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute()
+                log.info("Added %s to playlist '%s'", video_id, name)
+                added.append(name)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Playlist '%s' skipped: %s", name, str(exc)[:200])
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Playlists skipped: %s", str(exc)[:200])
+    return added
+
+
+def brand_channel() -> None:
+    """One-time: set the channel description and keywords (the channel name is untouched)."""
+    from googleapiclient.discovery import build
+
+    yt = build("youtube", "v3", credentials=load_credentials(), cache_discovery=False)
+    item = yt.channels().list(part="brandingSettings", mine=True).execute()["items"][0]
+    channel = item.get("brandingSettings", {}).get("channel", {})
+    channel["description"] = config.CHANNEL_DESCRIPTION
+    channel["keywords"] = config.CHANNEL_KEYWORDS
+    channel.setdefault("defaultLanguage", config.YOUTUBE_LANGUAGE)
+    yt.channels().update(part="brandingSettings", body={
+        "id": item["id"], "brandingSettings": {"channel": channel}}).execute()
+    log.info("Channel description and keywords updated.")
 
 
 def make_public(video_ids: list[str] | None = None, since_hours: float = 24) -> list[str]:
@@ -245,7 +297,12 @@ def main() -> None:
                     help="LONG_ID SHORT_ID [SHORT_ID ...]: add the long video's link to the Shorts")
     ap.add_argument("--make-public", nargs="*", metavar="VIDEO_ID",
                     help="make these videos public (no IDs: private uploads from the last 24 h)")
+    ap.add_argument("--brand-channel", action="store_true",
+                    help="one-time: set the channel description and keywords from config.py")
     args = ap.parse_args()
+    if args.brand_channel:
+        brand_channel()
+        return
     if args.link_full:
         link_full_video(args.link_full[1:], args.link_full[0])
         return

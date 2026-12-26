@@ -1,12 +1,12 @@
 name: Daily archive video
 
 # Started every day at 5:00 PM IST by cron-job.org (see README), or by hand.
-# Runs without inputs use the defaults below: daily batch (3 Shorts + 1 long), public, real upload.
+# Runs without inputs use the defaults below: daily batch (1 Short + its full-story long video), public, real upload.
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "daily = 3 Shorts (one per theme) + 1 long chapter video; single = one video"
+        description: "daily = 1 Short + a long deep dive on the same story; single = one video"
         type: choice
         options: [daily, single]
         default: daily

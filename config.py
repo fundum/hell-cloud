@@ -45,6 +45,30 @@ METADATA_FILE = OUTPUT_DIR / "metadata.json"
 # Channel concept
 # ---------------------------------------------------------------------------
 CHANNEL_NAME = "Back to the 1900s"
+CHANNEL_HASHTAG = "#BackToThe1900s"
+CHANNEL_TAGLINE = "real archival film, one forgotten story at a time"
+# Added to every video's tags (first, so they survive the 500-character limit).
+CHANNEL_TAGS = ["back to the 1900s", "history", "time travel history", "old footage",
+                "archival footage", "20th century history"]
+# One-time channel branding (python scripts/youtube_uploader.py --brand-channel).
+CHANNEL_KEYWORDS = ('"back to the 1900s" history "20th century" "archival footage" "old footage" '
+                    '"time travel" "forgotten history" "vintage film" documentary "history shorts"')
+CHANNEL_DESCRIPTION = (
+    "Step back in time. Back to the 1900s takes you to the 20th century through real archival "
+    "film: forgotten inventions, everyday life, lost species, daring missions and true stories "
+    "that sound made up.\n\n"
+    "Every day: one story, told twice - a Short to spark your curiosity, and the full story in "
+    "a longer documentary.\n\n"
+    "All footage is public domain or openly licensed, with sources credited in every description."
+)
+# Playlists each video is added to (created automatically if missing).
+PLAYLIST_SHORTS = "1900s in 60 Seconds"
+PLAYLIST_LONG = "Full Stories: Back to the 1900s"
+PLAYLIST_BY_THEME = {
+    "voices_everyday_life": "Everyday Life in the 1900s",
+    "lost_nature_missions": "Lost Nature & Missions of the 1900s",
+    "wait_that_was_real": "Wait, That Was Real? (1900s)",
+}
 
 THEMES = {
     "voices_everyday_life": {
@@ -158,7 +182,7 @@ FORMATS = {
     "long": {
         "width": 1920,
         "height": 1080,
-        "words": (1300, 1550),        # ~9-10 min: three chapters, mid-roll eligible (8+ min)
+        "words": (1300, 1550),        # Gemini lands ~10% short: ~8.5-10 min at the calm pace (8+ min for mid-rolls)
         "segments": (15, 20),
         "shot_max": 7.0,
         "crossfade": 0.6,
@@ -257,10 +281,13 @@ FETCH_BUDGET_SECONDS = int(os.getenv("FETCH_BUDGET_SECONDS", "1200"))  # then re
 # ---------------------------------------------------------------------------
 VOICE = os.getenv("TTS_VOICE", "en-US-AndrewMultilingualNeural")
 VOICE_FALLBACK = "en-GB-RyanNeural"
-VOICE_RATE = "+5%"
-VOICE_PITCH = "-2Hz"
+# Calm, unhurried storytelling: Shorts stay lively, long videos slow down and breathe.
+VOICE_RATE_BY_FORMAT = {"short": "+0%", "long": "-7%"}
+VOICE_RATE = VOICE_RATE_BY_FORMAT["short"]
+VOICE_PITCH = "-3Hz"               # slightly deeper, warmer
 VOICE_VOLUME = "+0%"
-SEGMENT_GAP = 0.35                 # pause between narration segments (s)
+SEGMENT_GAP_BY_FORMAT = {"short": 0.35, "long": 0.8}   # pause between segments (s)
+SEGMENT_GAP = SEGMENT_GAP_BY_FORMAT["short"]
 LOUDNORM = "loudnorm=I=-16:TP=-1.5:LRA=11"
 SILENCE_TRIM = (
     "areverse,silenceremove=start_periods=1:start_threshold=-50dB:"
@@ -326,18 +353,30 @@ FONT_CANDIDATES_BOLD = [
 # YouTube
 # ---------------------------------------------------------------------------
 YOUTUBE_PRIVACY = os.getenv("YOUTUBE_PRIVACY", "public")
+SHORT_END_LINE = "FULL STORY \u25B6 ON OUR CHANNEL"   # shown at the end of each Short ("" = off)
+SHORT_END_LINE_SECONDS = 3.0
 # Daily batch publishing (YouTube scheduled publishing).
 # "peak" = fixed peak-hour slots below; a number = that many hours between videos;
 # "0" = everything public as soon as it uploads.
 PUBLISH_SCHEDULE = os.getenv("PUBLISH_SCHEDULE", "peak")
 PEAK_TIMEZONE_OFFSET_HOURS = 5.5   # slots are written in IST (UTC+5:30)
 # Hours after midnight (IST) of the run day; >24 means the next day.
-PEAK_SLOTS = {
-    "short_1": 19.0,   # 7:00 PM IST  - India evening peak / 8:30 AM US Eastern
-    "short_2": 21.5,   # 9:30 PM IST  - India prime time / 11:00 AM US Eastern
-    "long":    24.5,   # 12:30 AM IST - 2:00 PM US Eastern weekday peak for long videos
-    "short_3": 28.5,   # 4:30 AM IST  - 6:00 PM US Eastern evening peak
+# Daily plan: "focused" = 1 Short + 1 long deep dive on the SAME story (theme rotates
+# by day); "variety" = 3 Shorts (one per theme) + 1 long video with 3 chapters.
+DAILY_PLAN = os.getenv("DAILY_PLAN", "focused")
+PEAK_SLOTS_BY_PLAN = {
+    "focused": {
+        "long":    24.5,   # 12:30 AM IST - 2:00 PM US Eastern weekday peak for long videos
+        "short_1": 28.5,   # 4:30 AM IST  - 6:00 PM US Eastern evening peak; the full video is already live
+    },
+    "variety": {
+        "short_1": 19.0,   # 7:00 PM IST  - India evening peak / 8:30 AM US Eastern
+        "short_2": 21.5,   # 9:30 PM IST  - India prime time / 11:00 AM US Eastern
+        "long":    24.5,   # 12:30 AM IST - 2:00 PM US Eastern weekday peak for long videos
+        "short_3": 28.5,   # 4:30 AM IST  - 6:00 PM US Eastern evening peak
+    },
 }
+PEAK_SLOTS = PEAK_SLOTS_BY_PLAN.get(DAILY_PLAN, PEAK_SLOTS_BY_PLAN["focused"])
 YOUTUBE_CATEGORY_ID = "27"         # Education
 YOUTUBE_SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",

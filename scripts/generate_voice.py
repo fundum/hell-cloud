@@ -27,10 +27,10 @@ TICKS = 10_000_000  # edge-tts offsets are in 100 ns units
 # ---------------------------------------------------------------------------
 # edge-tts
 # ---------------------------------------------------------------------------
-async def _synth(text: str, voice: str, out_mp3: Path) -> list[dict]:
+async def _synth(text: str, voice: str, out_mp3: Path, rate: str | None = None) -> list[dict]:
     import edge_tts
 
-    kwargs = dict(rate=config.VOICE_RATE, pitch=config.VOICE_PITCH, volume=config.VOICE_VOLUME)
+    kwargs = dict(rate=rate or config.VOICE_RATE, pitch=config.VOICE_PITCH, volume=config.VOICE_VOLUME)
     try:
         comm = edge_tts.Communicate(text, voice, boundary="WordBoundary", **kwargs)
     except TypeError:  # edge-tts < 7 always emits WordBoundary
@@ -47,12 +47,12 @@ async def _synth(text: str, voice: str, out_mp3: Path) -> list[dict]:
     return words
 
 
-def synthesize(text: str, out_mp3: Path) -> list[dict]:
+def synthesize(text: str, out_mp3: Path, rate: str | None = None) -> list[dict]:
     last: Exception | None = None
     for voice in (config.VOICE, config.VOICE_FALLBACK):
         for attempt in range(1, 4):
             try:
-                words = asyncio.run(_synth(text, voice, out_mp3))
+                words = asyncio.run(_synth(text, voice, out_mp3, rate))
                 if out_mp3.exists() and out_mp3.stat().st_size > 1000:
                     if not words:
                         words = _estimate_words(text, out_mp3)
@@ -173,7 +173,7 @@ def _header_text(hook: str) -> str:
                   f"{{\\c{config.TITLE_TEXT}}}", t, count=1).replace("*", "")
 
 
-def header_events(hook: str, spec: dict, end: float) -> list[str]:
+def header_events(hook: str, spec: dict, end: float) -> tuple[list[str], int]:
     """One solid full-width white box with the wrapped hook centred on it,
     sitting just above the footage band (like popular archival Shorts)."""
     from PIL import ImageFont
@@ -215,11 +215,71 @@ def header_events(hook: str, spec: dict, end: float) -> list[str]:
            f"m {x0} {y0} l {x1} {y0} l {x1} {y1} l {x0} {y1}{{\\p0}}")
     words = (f"Dialogue: 2,{t0},{t1},Title,,0,0,0,,{{\\an8\\pos({W // 2},{y0 + pad})\\fad(300,0)}}"
              f"{text}")
-    return [box, words]
+    return [box, words], y1
+
+
+def _wrap(text: str, font_file: Path, size: int, max_w: int) -> list[str]:
+    from PIL import ImageFont
+
+    try:
+        font = ImageFont.truetype(str(font_file), size)
+        width = lambda t: font.getlength(t)
+    except OSError:
+        width = lambda t: len(t) * size * 0.6
+    lines, cur = [], ""
+    for word in text.split():
+        trial = f"{cur} {word}".strip()
+        if width(trial) <= max_w or not cur:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur = word
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def closing_events(thought: dict, spec: dict, start: float, end: float) -> list[str]:
+    """Long videos: the closing question/idea/quote as a centred card over the final segment."""
+    W, H = spec["width"], spec["height"]
+    text = thought.get("text", "").strip()
+    if not text or end - start < 2:
+        return []
+    if thought.get("type") == "quote":
+        text = f"\u201c{text.strip(chr(34))}\u201d"
+    label = {"question": "QUESTION FOR YOU", "quote": "WORDS FROM THE PAST"}.get(
+        thought.get("type"), "SOMETHING TO THINK ABOUT")
+    fs = int(H * 0.06)
+    lines = _wrap(text, config.ASSETS_DIR / "fonts" / "Montserrat-ExtraBold.ttf", fs, int(W * 0.7))
+    body = r"\N".join(_ass_escape(l) for l in lines)
+    if thought.get("by"):
+        body += r"\N{\fs" + str(int(fs * 0.6)) + r"}- " + _ass_escape(thought["by"])
+    line_h = int(fs * 1.25)
+    block = (len(lines) + (1 if thought.get("by") else 0)) * line_h
+    top = (H - block) // 2
+    pad = int(H * 0.05)
+    t0, t1 = _ass_time(start), _ass_time(end)
+    return [
+        # dim the footage so the words read clearly
+        f"Dialogue: 3,{t0},{t1},HeaderBox,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H000000&\\1a&H50&\\fad(700,500)}}"
+        f"m 0 {top - 2 * pad} l {W} {top - 2 * pad} l {W} {top + block + pad} l 0 {top + block + pad}{{\\p0}}",
+        f"Dialogue: 4,{t0},{t1},Closing,,0,0,0,,{{\\an8\\pos({W // 2},{top - int(pad * 1.4)})\\fs{int(fs * 0.55)}"
+        f"\\c{config.CAPTION_HIGHLIGHT}\\fad(700,500)}}{label}",
+        f"Dialogue: 4,{t0},{t1},Closing,,0,0,0,,{{\\an8\\pos({W // 2},{top})\\fad(700,500)}}{body}",
+    ]
+
+
+def end_line_events(spec: dict, total: float, header_bottom: int) -> list[str]:
+    """Shorts: 'FULL STORY > ON OUR CHANNEL' just under the header box for the last seconds."""
+    W, H = spec["width"], spec["height"]
+    start = max(0.0, total - config.SHORT_END_LINE_SECONDS)
+    y = header_bottom + int(H * 0.018)
+    return [f"Dialogue: 4,{_ass_time(start)},{_ass_time(total + config.OUTRO_PAD)},EndLine,,0,0,0,,"
+            f"{{\\an8\\pos({W // 2},{y})\\fad(300,0)}}{_ass_escape(config.SHORT_END_LINE)}"]
 
 
 def build_ass(words: list[dict], fmt: str, year: str, total: float, title: str = "",
-              hook: str = "") -> str:
+              hook: str = "", closing: dict | None = None, closing_start: float | None = None) -> str:
     spec = config.FORMATS[fmt]
     W, H = spec["width"], spec["height"]
     ml, mr = spec["caption_margin_lr"]
@@ -238,6 +298,8 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: Caption,{spec.get('caption_font', config.CAPTION_FONT)},{fs},{config.CAPTION_PRIMARY},{config.CAPTION_HIGHLIGHT},{config.CAPTION_OUTLINE},{config.CAPTION_SHADOW},0,0,0,0,100,100,1,0,1,{ol},3,2,{ml},{mr},{spec['caption_margin_v']},1
 Style: Title,{config.HEADER_FONT},{spec['title_font_size']},{config.TITLE_TEXT},{config.TITLE_TEXT},{config.TITLE_BOX},&H00000000,0,0,0,0,100,100,0.5,0,1,0,0,8,{spec['title_margin_lr']},{spec['title_margin_lr']},{spec['title_margin_v']},1
 Style: HeaderBox,{config.HEADER_FONT},10,{config.TITLE_BOX},{config.TITLE_BOX},{config.TITLE_BOX},&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Closing,{config.HEADER_FONT},{int(H * 0.06)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0.5,0,1,3,0,8,0,0,0,1
+Style: EndLine,{config.HEADER_FONT},{int(H * 0.03)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,1,0,3,{int(H * 0.008)},0,8,0,0,0,1
 Style: Year,{config.CAPTION_FONT},{yfs},{config.YEAR_BADGE_TEXT},{config.YEAR_BADGE_TEXT},{config.YEAR_BADGE_BG},&H64000000,-1,0,0,0,100,100,4,0,3,{max(10, yfs // 7)},0,8,40,40,{spec['year_margin_v']},1
 
 [Events]
@@ -246,11 +308,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     lines: list[str] = []
     show_title = bool(title) and spec.get("title_on_screen")
     if show_title:  # hook header pinned at the top for the whole video
-        lines += header_events(hook or title, spec, total + config.OUTRO_PAD)
+        events, header_bottom = header_events(hook or title, spec, total + config.OUTRO_PAD)
+        lines += events
     if year and not show_title:
         end = min(config.YEAR_BADGE_SECONDS, max(1.5, total))
         lines.append(f"Dialogue: 1,{_ass_time(0.15)},{_ass_time(end)},Year,,0,0,0,,"
                      f"{{\\fad(250,400)}}{_ass_escape(year)}")
+    if show_title and config.SHORT_END_LINE:
+        lines += end_line_events(spec, total, header_bottom)
+    if fmt == "long" and closing and closing_start is not None:
+        lines += closing_events(closing, spec, closing_start, total + config.OUTRO_PAD)
     chunks = chunk_words(words, spec["caption_max_words"], spec["caption_max_chars"])
     for ci, chunk in enumerate(chunks):
         start = chunk[0]["start"]
@@ -279,6 +346,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return header + "\n".join(lines) + "\n"
 
 
+def _closing_start(closing: dict, last_text: str, words: list[dict], last_seg: dict) -> float:
+    """When the closing thought starts being spoken (its first words in the last segment);
+    falls back to the last segment's start."""
+    first = [_norm(t) for t in closing.get("text", "").split()[:3]]
+    first = [t for t in first if t]
+    seg_words = [w for w in words if w["start"] >= last_seg["start"] - 0.01]
+    toks = [_norm(w["text"]) for w in seg_words]
+    n = len(first)
+    if n:
+        for i in range(len(toks) - n + 1):
+            if toks[i:i + n] == first:
+                return max(last_seg["start"], seg_words[i]["start"] - 0.2)
+    return last_seg["start"]
+
+
 # ---------------------------------------------------------------------------
 # Pipeline step
 # ---------------------------------------------------------------------------
@@ -298,9 +380,10 @@ def generate(script: dict | None = None, fmt: str | None = None) -> dict:
     for i, seg in enumerate(segments):
         raw = seg_dir / f"seg{i:02d}.mp3"
         wav = seg_dir / f"seg{i:02d}.wav"
-        words = attach_punctuation(synthesize(seg["text"], raw), seg["text"])
+        words = attach_punctuation(synthesize(seg["text"], raw, config.VOICE_RATE_BY_FORMAT.get(fmt)),
+                                   seg["text"])
         lead = max(0.0, words[0]["start"] - 0.08) if words else 0.0
-        gap = config.SEGMENT_GAP if i < len(segments) - 1 else 0.0
+        gap = config.SEGMENT_GAP_BY_FORMAT.get(fmt, config.SEGMENT_GAP) if i < len(segments) - 1 else 0.0
         process_segment(raw, wav, lead, gap)
         dur = wav_duration(wav)
         speech_end = cursor + (words[-1]["end"] - lead if words else dur - gap)
@@ -321,8 +404,11 @@ def generate(script: dict | None = None, fmt: str | None = None) -> dict:
                 "-af", config.LOUDNORM, "-ar", "48000", "-ac", "1",
                 "-c:a", "libmp3lame", "-b:a", config.AUDIO_BITRATE, config.VOICE_FILE])
 
+    closing = script.get("closing_thought") or {}
+    closing_start = _closing_start(closing, segments[-1]["text"], all_words, timing[-1]) if closing else None
     config.CAPTIONS_FILE.write_text(build_ass(all_words, fmt, script.get("year", ""), cursor,
-                                              script.get("title", ""), script.get("screen_hook", "")),
+                                              script.get("title", ""), script.get("screen_hook", ""),
+                                              closing, closing_start),
                                     encoding="utf-8")
     result = {"format": fmt, "total": round(cursor, 3), "segments": timing,
               "voice": config.VOICE, "words": all_words}

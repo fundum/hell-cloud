@@ -4,11 +4,12 @@
     python main.py --format long --privacy unlisted
     python main.py --mock --dry-run               # offline test without GEMINI_API_KEY
     python main.py --check                        # verify FFmpeg + packages
-    python main.py --daily                        # 3 Shorts (one per theme) + 1 long chapter video
+    python main.py --daily                        # 1 Short + a long video telling its full story
 """
 from __future__ import annotations
 
 import argparse
+import re
 import importlib
 import shutil
 import sys
@@ -58,18 +59,55 @@ def chapter_lines(script: dict) -> list[str]:
     return [f"{int(s // 60)}:{int(s % 60):02d} {name}" for s, name in marks]
 
 
+def decade_of(year: str) -> str:
+    """'1947' -> '1940s'; '1920s' -> '1920s'; anything else -> ''."""
+    m = re.match(r"(19\d)\d", str(year or ""))
+    return f"{m.group(1)}0s" if m else ""
+
+
+def video_tags(script: dict) -> list[str]:
+    """Channel tags first (they survive YouTube's 500-character cap), then year, then the script's."""
+    year = str(script.get("year") or "")
+    decade = decade_of(year)
+    out, seen = [], set()
+    for t in config.CHANNEL_TAGS + [year, decade, f"{decade} history" if decade else ""] + script.get("tags", []):
+        k = t.strip().lower()
+        if k and k not in seen:
+            seen.add(k)
+            out.append(t.strip())
+    return out
+
+
 def build_description(script: dict, credit_lines: list[str], fmt: str,
                       related_shorts: list[dict] | None = None) -> str:
-    tags = [t for t in script.get("tags", [])][:5]
-    hashtags = " ".join("#" + "".join(w.capitalize() for w in t.split()) for t in tags if t)
-    if fmt == "short":
-        hashtags = "#Shorts " + hashtags
+    tags = [t for t in script.get("tags", [])][:3]
+    decade = decade_of(script.get("year", ""))
+    first = [config.CHANNEL_HASHTAG, "#History"] + ([f"#{decade}"] if decade else [])
+    extra = ["#" + "".join(w.capitalize() for w in re.sub(r"[^\w ]", "", t).split()) for t in tags if t]
+    seen, hashtags_list = set(), []
+    for h in (["#Shorts"] if fmt == "short" else []) + first + extra:
+        if h not in seen and len(h) > 1:
+            seen.add(h)
+            hashtags_list.append(h)
+    hashtags = " ".join(hashtags_list)  # YouTube shows the first three above the title
+    year = script.get("year") or "the 1900s"
+    tagline = f"\u23F3 Step back to {year} with {config.CHANNEL_NAME}: {config.CHANNEL_TAGLINE}."
+    ct = script.get("closing_thought") or {}
+    if ct.get("type") == "quote" and ct.get("by"):
+        thought = f"\U0001F4AC \"{ct['text']}\" - {ct['by']}\nWhat do you think? Tell us in the comments."
+    elif ct.get("text"):
+        lead = "Question for you" if ct.get("type") == "question" else "Something to think about"
+        thought = f"\U0001F4AC {lead}: {ct['text']}"
+    else:
+        thought = ""
     chapters = chapter_lines(script) if fmt == "long" else []
     shorts = [s for s in (related_shorts or []) if s.get("video_id")]
-    shorts_block = ("Today's Shorts:\n" + "\n".join(
+    shorts_block = (("Watch the Short:\n" if len(shorts) == 1 else "Today's Shorts:\n") + "\n".join(
         f"▶ {s['title']}: https://youtube.com/shorts/{s['video_id']}" for s in shorts)) if shorts else ""
     head = [
+        tagline,
         script["description"].strip(),
+        thought,
         "Chapters:\n" + "\n".join(chapters) if chapters else "",
         shorts_block,
         hashtags.strip(),
@@ -149,7 +187,7 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
     meta = {
         "title": script["title"],
         "description": build_description(script, credits, fmt, stories if fmt == "long" else None),
-        "tags": script.get("tags", []) + [config.CHANNEL_NAME, "archival footage", "20th century history"],
+        "tags": video_tags(script),
         "format": fmt,
         "year": script.get("year"),
         "theme": script.get("theme"),
@@ -170,6 +208,9 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
                                            meta["tags"], config.THUMBNAIL_FILE, args.privacy,
                                            publish_at=publish_at)
         meta["video_id"] = video_id
+        playlists = ([config.PLAYLIST_SHORTS] if fmt == "short"
+                     else [config.PLAYLIST_LONG, config.PLAYLIST_BY_THEME.get(script.get("theme"), "")])
+        youtube_uploader.add_to_playlists(video_id, [p for p in playlists if p])
         if publish_at:
             meta["publish_at"] = publish_at.isoformat()
         write_json(config.METADATA_FILE, meta)
@@ -181,9 +222,18 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
     return script
 
 
+def daily_themes(plan: str, day: datetime) -> list[str]:
+    """Themes for today's Shorts: all three ("variety"), or one that rotates by day ("focused")."""
+    themes = list(config.THEMES)
+    if plan == "variety":
+        return themes
+    return [themes[day.toordinal() % len(themes)]]
+
+
 def run_daily(args: argparse.Namespace) -> int:
-    """Three Shorts (one per theme, each its own story) + one long video that
-    expands the same three stories as chapters. A failed Short does not stop the rest."""
+    """focused (default): one Short + one long deep dive on the same story.
+    variety: three Shorts (one per theme) + one long video with the three stories as chapters.
+    A failed Short does not stop the rest."""
     done: list[dict] = []
     failures = 0
     schedule = str(args.publish_schedule).strip().lower()
@@ -215,8 +265,11 @@ def run_daily(args: argparse.Namespace) -> int:
             return None
         return max(base + i * gap, now)
 
+    plan = config.DAILY_PLAN if config.DAILY_PLAN in config.PEAK_SLOTS_BY_PLAN else "focused"
+    themes = daily_themes(plan, run_day)
+    log.info("Daily plan: %s (themes: %s)", plan, ", ".join(themes))
     slot_index = 0
-    for theme in config.THEMES:
+    for theme in themes:
         try:
             script = run(args, "short", theme, publish_at=slot("short", slot_index))
             slot_index += 1
@@ -231,18 +284,18 @@ def run_daily(args: argparse.Namespace) -> int:
             stories = None
         else:
             stories = done or None  # with no Shorts, Gemini picks the stories itself
-        long_script = run(args, "long", None, stories, publish_at=slot("long", max(slot_index, 3)))
+        long_script = run(args, "long", None, stories, publish_at=slot("long", max(slot_index, len(themes))))
         short_ids = [s["video_id"] for s in done if s.get("video_id")]
         if long_script.get("video_id") and short_ids:
             from scripts import youtube_uploader
 
             youtube_uploader.link_full_video(short_ids, long_script["video_id"])
-        archive_outputs("long_compilation")
+        archive_outputs("long_full_story" if len(themes) == 1 else "long_compilation")
     except Exception as exc:
         failures += 1
         log.exception("Long-form video failed: %s", exc)
     log.info("Daily batch finished: %d Shorts, %d failure(s)", len(done), failures)
-    return 0 if failures == 0 else (2 if failures < 4 else 1)
+    return 0 if failures == 0 else (2 if failures < len(themes) + 1 else 1)
 
 
 def main() -> int:
@@ -258,7 +311,7 @@ def main() -> int:
     ap.add_argument("--publish-schedule", default=config.PUBLISH_SCHEDULE,
                     help="daily batch: 'peak' (peak-hour slots), hours between videos, or 0 (all at once)")
     ap.add_argument("--daily", action="store_true",
-                    help="3 Shorts (one per theme) + 1 long video expanding those stories")
+                    help="daily batch: 1 Short + its full-story long video (DAILY_PLAN=variety: 3 Shorts + 1 long)")
     args = ap.parse_args()
     if args.check:
         return 0 if environment_check() else 1

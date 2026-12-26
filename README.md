@@ -2,25 +2,30 @@
 
 A zero-cost pipeline that writes, narrates, assembles and uploads 20th-century archival history videos. It uses Python, FFmpeg and GitHub Actions, and every service it calls is free.
 
-**Daily batch (`python main.py --daily`, the workflow default):**
+**Daily batch (`python main.py --daily`, the workflow default): one story, told twice.**
 
-1. Three **Shorts** (1080x1920), one per theme, each telling its own story.
-2. One **long-form video** (1920x1080, about 9–10 minutes) that tells those same three stories in depth, one chapter each, with YouTube chapter timestamps in the description.
+1. One **Short** (1080x1920) that sparks curiosity. The theme rotates by day: Voices & Everyday Life → Lost Nature & Missions → "Wait, That Was Real?".
+2. One **long-form video** (1920x1080, 8–10 minutes) that tells the **full story** behind that Short in 4–6 chapters, with YouTube chapter timestamps in the description.
 
-Each video goes public at a **peak viewing hour**, covering India's evening and the US daytime/evening:
+Each video goes public at a **peak viewing hour**. The long video goes first, so the Short's link to it works as soon as the Short is live:
 
 | Video | IST | US Eastern |
 |---|---|---|
-| Short 1 | 7:00 PM | 8:30 AM |
-| Short 2 | 9:30 PM | 11:00 AM |
-| Long video | 12:30 AM | 2:00 PM |
-| Short 3 | 4:30 AM | 6:00 PM |
+| Long video (full story) | 12:30 AM | 2:00 PM |
+| Short | 4:30 AM | 6:00 PM |
 
-All four upload straight away and YouTube publishes each one at its time, so nothing waits on GitHub. If a run is late and a slot has already passed, that video goes public immediately. Edit `PEAK_SLOTS` in `config.py` to change the times. When you start a run by hand, `publish_schedule` takes `peak`, a number of hours between videos, or `0` for everything at once.
+Both upload straight away and YouTube publishes each at its time, so nothing waits on GitHub. If a run is late and a slot has already passed, that video goes public immediately. Edit `PEAK_SLOTS_BY_PLAN` in `config.py` to change the times. To go back to 3 Shorts (one per theme) + 1 long video with 3 chapters, set `DAILY_PLAN=variety`.
 
-**Cross-links:** once the long video uploads, each Short's description gets "▶ Watch the full story: <link>" added at the top, and the long video's description lists that day's 3 Shorts. To add the link by hand: `python scripts\youtube_uploader.py --link-full LONG_ID SHORT_ID SHORT_ID SHORT_ID`.
+**How the channel tells YouTube "we take you back in time":**
+- Every long video opens with "This is Back to the 1900s. Let's go back to <year>." and ends with a question, idea or real quote to think about (also shown on screen), then "Tell us what you think in the comments, and come back to the 1900s with us tomorrow."
+- Every description starts with "⏳ Step back to <year> with Back to the 1900s…", includes the closing question, and leads with `#BackToThe1900s #History #<decade>`.
+- Every video gets the channel tags (`CHANNEL_TAGS`) plus its year and decade.
+- Videos are added to playlists automatically (created if missing): Shorts go into "1900s in 60 Seconds"; long videos go into "Full Stories: Back to the 1900s" plus their theme's playlist.
+- One-time: `python scripts\youtube_uploader.py --brand-channel` sets the channel description and keywords from `config.py`.
 
-That's 4 uploads a day. Each upload costs about 1,650 units of the YouTube API's default free quota of 10,000 units a day.
+**Cross-links:** each Short ends with "FULL STORY ▶ ON OUR CHANNEL" on screen, and once the long video uploads, the Short's description gets "▶ Full story (8 min): <link>" at the top. The long video's description links back to the Short. To add the link by hand: `python scripts\youtube_uploader.py --link-full LONG_ID SHORT_ID`.
+
+That's 2 uploads a day, about 3,500 units of the YouTube API's default free quota of 10,000 units a day.
 
 **Built for Shorts retention:** each Short opens on the most striking clip (chosen by Gemini vision) with the surprising fact in the first sentence, runs about 35–42 seconds with roughly 4-second shots, and ends on a line that flows back into the first, so replays feel seamless. When a well-documented story happened on today's date, Gemini may pick it as an "on this day" story.
 
@@ -96,7 +101,7 @@ python main.py --mock --dry-run --format short
 notepad .env
 python main.py --format short --theme wait_that_was_real --dry-run
 python main.py --format long --dry-run
-python main.py --daily --dry-run        # the full daily batch: 3 Shorts + 1 long
+python main.py --daily --dry-run        # the full daily batch: 1 Short + its full-story long video
 ```
 
 Results are written to `output\final.mp4`, `output\thumbnail.jpg`, `output\credits.txt` and `output\metadata.json`. In a daily batch, each video's files are also copied to `output\runs\<date>_<label>\`.
@@ -147,27 +152,23 @@ gh secret set GEMINI_API_KEY --repo fundum/hell-cloud
 Get-Content token.json -Raw | gh secret set YOUTUBE_TOKEN_JSON --repo fundum/hell-cloud
 ```
 
-To run it by hand, go to **Actions → Daily archive video → Run workflow**. Mode `daily` makes 3 Shorts + 1 long video; mode `single` makes one video in the format you choose. You also pick the privacy status and whether it's a dry run. If one Short fails, the others still go out. A full daily batch takes about 30–60 minutes on GitHub's free runners. After each successful run the workflow uploads `output/` as an artifact and commits `state/history.json` back to the repo.
+To run it by hand, go to **Actions → Daily archive video → Run workflow**. Mode `daily` makes 1 Short + its full-story long video; mode `single` makes one video in the format you choose. You also pick the privacy status and whether it's a dry run. If one Short fails, the others still go out. A full daily batch takes about 30–60 minutes on GitHub's free runners. After each successful run the workflow uploads `output/` as an artifact and commits `state/history.json` back to the repo.
 
-### Daily schedule
+### Daily schedule (cron-job.org)
 
-The workflow starts automatically **every day at 5:00 PM IST (11:30 UTC)** using GitHub's built-in schedule, and the videos go live roughly 1.5 hours later. GitHub can start scheduled runs 5–30 minutes late when it's busy. To change the time, edit the `cron:` line in `.github/workflows/daily_archive_video.yml`; it's in UTC, so subtract 5:30 from IST.
+cron-job.org starts the workflow **every day at 5:00 PM IST (11:30 UTC)**. GitHub's built-in schedule is off, because it can start runs late or skip them on the free tier. Setup:
 
-### Backup: cron-job.org
-
-If GitHub's schedule ever proves unreliable, remove the `schedule:` block and trigger the workflow from cron-job.org instead:
-
-1. Create a fine-grained GitHub token limited to this repo, with the permission **Actions: Read and write**.
+1. Create a fine-grained GitHub token limited to this repo, with the permission **Actions: Read and write**. Note its expiry date and renew it before then.
 2. On cron-job.org, create a job with these settings:
    - URL: `https://api.github.com/repos/fundum/hell-cloud/actions/workflows/daily_archive_video.yml/dispatches`
    - Method: `POST`
    - Headers: `Accept: application/vnd.github+json`, `Authorization: Bearer <token>`, `X-GitHub-Api-Version: 2022-11-28`, `Content-Type: application/json`
-   - Body: `{"ref":"main","inputs":{"mode":"daily","privacy":"public","dry_run":"false"}}`
-   - Schedule: every day at 17:00, time zone Asia/Kolkata. The run makes all 4 videos.
-   - To test the setup without uploading anything, use the body `{"ref":"main","inputs":{"mode":"daily","privacy":"public","dry_run":"true"}}` once, then switch it back.
+   - Body: `{"ref":"main"}` (the workflow defaults: daily batch, public, peak slots)
+   - Schedule: every day at 11:30 UTC (or 17:00 with time zone Asia/Kolkata).
+   - To test without uploading anything, use the body `{"ref":"main","inputs":{"dry_run":"true"}}` once, then switch it back.
 3. GitHub replies `204 No Content` when the run has started.
 
-Uploads are `public` by default. Use `"privacy":"private"` in the body to review videos before publishing.
+Uploads are `public` by default. Use `{"ref":"main","inputs":{"privacy":"private"}}` as the body to review videos before publishing.
 
 ## Tuning
 
@@ -179,6 +180,7 @@ Everything is in `config.py`. These environment variables override the most comm
 | `TTS_VOICE` | `en-US-AndrewMultilingualNeural` | narrator (`en-GB-RyanNeural` is the fallback) |
 | `YOUTUBE_PRIVACY` | `public` | default privacy status |
 | `PUBLISH_SCHEDULE` | `peak` | daily batch: `peak` slots, hours between videos, or `0` |
+| `DAILY_PLAN` | `focused` | daily batch: `focused` (1 Short + full-story long) or `variety` (3 Shorts + 1 long) |
 | `ALLOW_CC_BY_SA` | `false` | also accept CC BY-SA media |
 | `MAX_VIDEOS_SHORT` / `MAX_VIDEOS_LONG` | `16` / `50` | most film clips downloaded per video |
 | `ARCHIVE_OPEN_VIDEO_SEARCH` | `false` | also take videos from uncurated Internet Archive uploads (riskier) |
