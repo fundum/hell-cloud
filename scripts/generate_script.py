@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import math
+import random
 import re
 import sys
 import time
@@ -319,7 +321,8 @@ Return ONLY a JSON object with exactly these keys:
 # ---------------------------------------------------------------------------
 # Gemini call with retries + model fallback
 # ---------------------------------------------------------------------------
-_WORKING_MODEL: str | None = None   # remembered for the rest of the run
+_WORKING_MODEL: str | None = None   # the one that answered last
+_SPENT: set[str] = set()            # models whose quota is used up for now
 
 
 def discover_models(client) -> list[str]:
@@ -353,10 +356,9 @@ def _call_gemini(prompt: str) -> str:
 
     global _WORKING_MODEL
     client = genai.Client(api_key=config.GEMINI_API_KEY)
-    if _WORKING_MODEL:
-        models = [_WORKING_MODEL]
-    else:
-        models = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS if m != config.GEMINI_MODEL]
+    # best model first, every time: a model that was only busy a moment ago may answer now
+    models = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS if m != config.GEMINI_MODEL]
+    models = [m for m in models if m not in _SPENT] or ([_WORKING_MODEL] if _WORKING_MODEL else models)
     discovered = False
     gen_config = types.GenerateContentConfig(
         system_instruction=SYSTEM_INSTRUCTION,
@@ -384,6 +386,9 @@ def _call_gemini(prompt: str) -> str:
                 last_exc = exc
                 code = getattr(exc, "code", None)
                 log.warning("Gemini %s error %s: %s", model, code, str(exc)[:200])
+                if code == 429 and ("PerDay" in str(exc) or attempt >= 2):
+                    _SPENT.add(model)
+                    break  # out of quota: waiting does not help
                 if code == 503 and attempt >= 2:
                     break  # model overloaded: switch models instead of waiting
                 if code in (429, 500, 502, 503, 504):
@@ -403,6 +408,79 @@ def _call_gemini(prompt: str) -> str:
                 log.info("Discovered available models: %s", ", ".join(extra[:5]))
                 models += extra
     raise RuntimeError(f"All Gemini models failed: {last_exc}")
+
+
+def _sources(names: dict, limit: int) -> str:
+    """The Wikipedia articles a script must be written from ("" when they can't be read)."""
+    from scripts.fact_check import references
+
+    try:
+        refs = references(names)
+    except Exception as exc:
+        log.warning("No reference text for the writer: %s", str(exc)[:120])
+        return ""
+    parts = refs.split("\n\n## ")
+    return "\n\n## ".join(p[:limit // max(1, len(parts))] for p in parts) if refs else ""
+
+
+def bank_story(theme: str | None, history: dict, tried: set[str]) -> dict | None:
+    """A story from the tested list (assets/story_bank.json): its sources and films are known to exist."""
+    bank = read_json(config.STORY_BANK_FILE, default=[]) or []
+    told = _norm(" ".join(f"{v.get('title', '')} {v.get('topic_key', '')} {v.get('bank', '')}".replace("-", " ")
+                          for v in history.get("videos", [])))
+
+    def fresh(s: dict) -> bool:
+        name = _norm(re.sub(r"\(.*?\)", "", s["wikipedia"][0]))
+        return s["story"] not in tried and _norm(s["story"]) not in told and name not in told
+    pool = [s for s in bank if fresh(s)]
+    pool = [s for s in pool if s["theme"] == theme] or pool
+    return random.choice(pool) if pool else None
+
+
+def _lengthen(script: dict, sources: str) -> dict:
+    """Some models stop early on long scripts: have the parts rewritten longer, a few at a time."""
+    segs = [s if isinstance(s, dict) else {"text": str(s)} for s in script.get("narration_segments") or []]
+    lo, hi = config.FORMATS["long"]["words"]
+    count = lambda: sum(len(str(s.get("text", "")).split()) for s in segs)
+    if len(segs) < 5:
+        return script
+    for _ in range(2):
+        before = count()
+        if before >= lo:
+            break
+        target = math.ceil((lo + hi) / 2 / len(segs))
+        log.info("Long script has %d words; asking for fuller parts (about %d words each)", before, target)
+        for i in range(0, len(segs), 4):
+            group = {k: segs[k]["text"] for k in range(i, min(i + 4, len(segs)))
+                     if len(str(segs[k].get("text", "")).split()) < target * 0.9}
+            if not group:
+                continue
+            prompt = f"""This is part of the narration of a calm, emotional history documentary: "{script.get('title', '')}".
+Rewrite each numbered part so that it has {target}-{target + 15} words. Keep its meaning, its place in the story and
+its warm, simple spoken style (short sentences, "imagine", "picture"). Add detail, scene and feeling, but NO fact
+that is not in the part itself or in the SOURCES. Do not greet, do not repeat other parts, do not end the story early.
+
+THE WHOLE STORY SO FAR:
+{chr(10).join(f"{k}: {s.get('text', '')}" for k, s in enumerate(segs))}
+
+SOURCES:
+{sources[:9000] or "(none: add only scene and feeling, no new facts)"}
+
+PARTS TO REWRITE: {json.dumps(group, ensure_ascii=False)}
+Return ONLY JSON: {{"parts": {{"<number>": "<new text>"}}}}"""
+            try:
+                parts = _parse_json(_call_gemini(prompt)).get("parts") or {}
+            except (ValueError, AttributeError) as exc:
+                log.warning("Could not lengthen parts %s: %s", list(group), exc)
+                continue
+            for k in group:
+                new = re.sub(r"\s+", " ", str(parts.get(str(k), "") if isinstance(parts, dict) else "")).strip()
+                if len(new.split()) > len(group[k].split()) and len(new.split()) < target * 2.2:
+                    segs[k]["text"] = new
+        if count() < before * 1.05:
+            break
+    script["narration_segments"] = segs
+    return script
 
 
 def _parse_json(text: str) -> dict:
@@ -523,7 +601,7 @@ def checked(script: dict, fmt: str) -> dict:
 
     script = verify(script, fmt)
     if script.get("fact_check", {}).get("verdict") == "fixed":
-        keep = {k: script[k] for k in ("theme", "source_topics", "fact_check") if k in script}
+        keep = {k: script[k] for k in ("theme", "source_topics", "fact_check", "bank") if k in script}
         script = validate(script, fmt)
         script.update(keep)
     return script
@@ -553,12 +631,35 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
         log.info("Mock script written: %s", script["title"])
         return script
 
-    avoid_note = ""
+    avoid_note, refused, tried = "", [], set()
+    sources = _sources(stories[0], 14000) if stories and len(stories) == 1 else ""
     last_err: Exception | None = None
     for i in range(1, attempts + 1):
+        # after two ideas that failed the checks, take a story whose sources and films are known
+        tested = bank_story(theme, history, tried) if not stories and i >= config.STORY_BANK_FROM_ATTEMPT else None
+        note = avoid_note
+        if tested:
+            tried.add(tested["story"])
+            log.info("Using a tested story: %s", tested["story"])
+            facts = _sources({"wikipedia_topics": tested["wikipedia"], "title": tested["wikipedia"][0]}, 12000)
+            note = (f'\nTELL THIS STORY, not another one: "{tested["story"]}" (Wikipedia: '
+                    f'{", ".join(tested["wikipedia"])}). Real film of it exists.')
+            if facts:
+                note += ("\nEvery name, date, number and event must come from this SOURCE TEXT; leave out what it "
+                         f"does not say. Tell it as a human story, not an encyclopedia entry.\nSOURCE TEXT:\n{facts}")
+        elif sources:
+            note += ("\nEvery name, date, number and event must come from the Short above or this SOURCE TEXT; "
+                     f"leave out what they do not say.\nSOURCE TEXT:\n{sources}")
         try:
-            raw = _call_gemini(build_prompt(fmt, history, avoid_note, theme, stories))
-            script = validate(_parse_json(raw), fmt)
+            draft = _parse_json(_call_gemini(build_prompt(fmt, history, note, theme, stories)))
+            if fmt == "long":
+                draft = _lengthen(draft, sources)
+            if tested:
+                draft["wikipedia_topics"] = tested["wikipedia"]
+                draft["search_queries"] = list(dict.fromkeys(tested["films"] + (draft.get("search_queries") or [])))
+            script = validate(draft, fmt)
+            if tested:
+                script["bank"] = tested["story"]
             if theme in config.THEMES and not stories:
                 script["theme"] = theme
             if stories and len(stories) == 1:
@@ -572,7 +673,7 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
             dup = None if stories else is_duplicate(script, history)
             if dup:
                 raise ValueError(f"duplicate: {dup}")
-            if fmt == "short" and i < attempts:  # viewers come for real film, not photos
+            if fmt == "short" and i < attempts and not tested:  # viewers come for real film, not photos
                 from scripts.fetch_archive import story_films
                 if story_films(script) < config.MIN_STORY_FILMS:
                     raise ValueError("there is no public-domain FILM about that story, only photos; choose one "
@@ -590,8 +691,10 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
                 avoid_note = (f"\nYour previous answer was rejected ({exc}). Keep the SAME story, "
                               "fix that problem and follow every rule exactly.")
             else:
-                avoid_note = (f"\nYour previous answer was rejected ({exc}). Pick a different, "
-                              "clearly non-political story and follow every rule exactly.")
+                refused.append(str(exc)[:220])
+                avoid_note = ("\nThese ideas were already rejected:\n- " + "\n- ".join(refused) + "\nPick a "
+                              "different, clearly non-political story that is well documented on Wikipedia and was "
+                              "surely filmed, and follow every rule exactly.")
     raise RuntimeError(f"Could not get a valid script after {attempts} attempts: {last_err}")
 
 

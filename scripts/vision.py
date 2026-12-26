@@ -158,7 +158,8 @@ def rank_frames(paths: list[Path], title: str, story: str, n: int) -> list[int] 
         f"We are making a {n}-shot Short of RAW footage with no narration, so the shots must tell "
         "the story on their own. Rank the most IMPORTANT moments: the key subject and action of "
         "the story, striking or emotional moments, clear and well-exposed. Skip title cards, text, "
-        "black/blank frames, near-duplicates and anything unrelated to the story.\n"
+        "black/blank frames, near-duplicates and anything unrelated to the story. Never pick real accident "
+        "wreckage, dead or injured people, blood, cruelty or nudity: score those 0 and leave them out of TOP.\n"
         "First write one line per frame: '<number>: <4-8 word description>, <score 1-10>'. "
         f"Then a final line exactly 'TOP: <n1>, <n2>, ...' with the best {n} numbers, best first."
     ]

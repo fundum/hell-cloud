@@ -12,12 +12,14 @@ import argparse
 import re
 import importlib
 import shutil
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import config
-from scripts.utils import check_ffmpeg, ensure_dirs, get_logger, read_json, write_json
+from scripts.utils import (check_ffmpeg, ensure_dirs, ffmpeg_bin, get_logger, probe_duration, read_json,
+                           write_json)
 
 log = get_logger("main")
 
@@ -186,6 +188,7 @@ def update_history(script: dict, fmt: str, video_id: str | None, dry_run: bool) 
         "title": script["title"],
         "topic_key": script.get("topic_key", ""),
         "year": script.get("year", ""),
+        **({"bank": script["bank"]} if script.get("bank") else {}),
         "theme": script.get("theme", ""),
         "format": fmt,
         "video_id": video_id,
@@ -212,7 +215,23 @@ def archive_outputs(label: str) -> Path:
               config.SCRIPT_FILE):
         if f.exists():
             shutil.copy2(f, dest / f.name)
+    contact_sheet(config.FINAL_VIDEO, config.OUTPUT_DIR / "sheets" / f"{label}.jpg")
+    if config.THUMBNAIL_FILE.exists():
+        shutil.copy2(config.THUMBNAIL_FILE, config.OUTPUT_DIR / "sheets" / f"{label}_thumbnail.jpg")
     return dest
+
+
+def contact_sheet(video: Path, out: Path) -> None:
+    """One small picture with frames from the whole video, to review it at a glance."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        dur = probe_duration(video)
+        cols, rows, width = (9, 9, 240) if dur > 120 else (10, 3, 200)
+        subprocess.run([ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(video), "-vf",
+                        f"fps={cols * rows / max(1.0, dur):.5f},scale={width}:-2,tile={cols}x{rows}",
+                        "-frames:v", "1", "-q:v", "4", str(out)], check=True, timeout=600)
+    except Exception as exc:
+        log.warning("No contact sheet: %s", str(exc)[:150])
 
 
 def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = None,
@@ -228,8 +247,9 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
     fmt = fmt or args.format
     theme = theme or args.theme
     log.info("=== 1/5 Script (%s%s) ===", fmt, f", theme {theme}" if theme else "")
-    if getattr(args, "script", None):  # a hand-written / corrected script: same checks, no Gemini draft
-        script = generate_script.load(Path(args.script), fmt)
+    given = getattr(args, "long_script" if fmt == "long" and args.daily else "script", None)
+    if given:  # a hand-written / corrected script: same checks, no Gemini draft
+        script = generate_script.load(Path(given), fmt)
     else:
         script = generate_script.generate(fmt, mock=args.mock, theme=theme, stories=stories)
     log.info("=== 2/5 Voiceover ===")
@@ -420,7 +440,9 @@ def main() -> int:
     ap.add_argument("--theme", choices=list(config.THEMES), default=None, help="force a theme (single video)")
     ap.add_argument("--publish-schedule", default=config.PUBLISH_SCHEDULE,
                     help="daily batch: 'peak' (peak-hour slots), hours between videos, or 0 (all at once)")
-    ap.add_argument("--script", metavar="FILE", help="single video: use this script JSON (still fact-checked)")
+    ap.add_argument("--script", metavar="FILE",
+                    help="use this script JSON (still fact-checked) for the single video, or the daily Short")
+    ap.add_argument("--long-script", metavar="FILE", help="daily batch: script JSON for the long video")
     ap.add_argument("--daily", action="store_true",
                     help="daily batch: 1 Short + its full-story long video (DAILY_PLAN=variety: 3 Shorts + 1 long)")
     args = ap.parse_args()

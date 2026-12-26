@@ -119,6 +119,19 @@ BLOCKED_TERMS = [
     "ufo", "conspiracy",
 ]
 
+# Footage that is never used: real deaths and injuries, cruelty, nudity, racist caricature.
+# Matched on a film's title, subjects and full description (regular expressions). The archive
+# itself warns about many of these films with "CONTENT ADVISORY".
+SENSITIVE_FOOTAGE = [
+    r"content (?:advisory|warning)", r"viewer discretion", r"disturbing", r"gruesome", r"grisly", r"gory", r"gore",
+    r"graphic (?:footage|content|violence|images?|scenes?|depictions?)", r"mutilat\w+", r"corpses?", r"cadavers?",
+    r"dead (?:bod(?:y|ies)|people|victims?)", r"autops(?:y|ies)", r"atrocit(?:y|ies)", r"massacres?",
+    r"(?:concentration|death|extermination) camps?", r"holocaust", r"lynch(?:ing|ings|ed)", r"suicides?",
+    r"nud(?:e|es|ity|ist|ists)", r"strip-?tease\w*", r"stag (?:film|movie|reel)s?", r"erotic\w*", r"porn\w*",
+    r"venereal", r"blackface", r"minstrel shows?", r"racist",
+    r"signal 30", r"mechanized death", r"wheels of tragedy", r"highways? of agony", r"red asphalt",
+]
+
 # Internet Archive: curated public-domain film collections are searched first
 # (Prelinger educational/industrial films, Universal Newsreels, US government films ...).
 ARCHIVE_TRUSTED_COLLECTIONS = ["prelinger", "ephemera", "fedflix", "nasa", "universal_newsreels",
@@ -265,6 +278,27 @@ MAX_STILL_SHARE = {"short": 0.0, "long": 0.06}
 # moments Gemini looks at when matching the pictures to the words.
 FRAME_MIN_LUMA, FRAME_MAX_LUMA, FRAME_MIN_CONTRAST = 34, 225, 20
 STORYBOARD_FRAMES = {"short": 60, "long": 150}
+# Stories whose Wikipedia sources and public-domain films were tested. Used when the writer's own
+# ideas fail the checks, so a day is never lost.
+STORY_BANK_FILE = ASSETS_DIR / "story_bank.json"
+STORY_BANK_FROM_ATTEMPT = 3
+# Scout (scripts/scout.py): look through whole films by their preview frames, download only the
+# chosen seconds. SCOUT=false goes back to fetching clips segment by segment.
+SCOUT = os.getenv("SCOUT", "true").lower() == "true"
+SCOUT_QUERIES = 26                 # search phrases used to find films
+SCOUT_FILMS = {"short": 14, "long": 24}       # films about the story to look through
+SCOUT_ERA_FILMS = {"short": 5, "long": 9}     # plus everyday film of the same years
+SCOUT_LOOKS = {"short": 13, "long": 11}       # preview frames per film
+SCOUT_GRABS = 6                    # frames per film from sources without previews (NASA, Wikimedia)
+SCOUT_BATCH = 30                   # previews Gemini describes per request
+SCOUT_PARTS = 7                    # narration parts matched per request
+SCOUT_MIN_CHOICE = 1.3             # usable moments needed per shot
+SCOUT_DOWNLOADS = 4                # parallel clip downloads
+STORYBOARD_BATCH = 20              # frames Gemini describes per request
+STORYBOARD_MIN_FIT = 6             # parts whose pictures fit the words worse than this (0-10) get a new film search
+STORYBOARD_SEARCHES = {"short": 3, "long": 7}   # at most this many of those searches
+STORYBOARD_FETCH_SECONDS = 300     # time allowed for them
+SAME_SCENE = 0.88                  # picture correlation above which two moments of a film are the same scene
 EXTRA_FILM_PARTS = {"short": 4, "long": 6}   # extra film sections for the editor to choose from
 MIN_STORY_FILMS = 2                # a Short's story needs this many films about it, or another is written
 # Moving footage first: every shot tries a film clip before falling back to a still.
@@ -289,7 +323,7 @@ HOST_MIN_INTERVAL = {
     "www.loc.gov": 1.2,
     "loc.gov": 1.2,
     "tile.loc.gov": 0.5,
-    "commons.wikimedia.org": 0.3,
+    "commons.wikimedia.org": 1.0,
     "upload.wikimedia.org": 0.2,
     "archive.org": 0.5,
     "images-api.nasa.gov": 0.3,

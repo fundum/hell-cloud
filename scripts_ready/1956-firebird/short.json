@@ -1,0 +1,64 @@
+{
+ "title": "1956: The Self-Driving Car That Was Only Pretending",
+ "year": "1956",
+ "theme": "wait_that_was_real",
+ "topic_key": "1956-firebird-self-driving-car-corrected",
+ "hook": "In 1956, a father let go of the wheel on a fast highway, and the car drove on.",
+ "thumbnail_text": "IT NEVER *WORKED*",
+ "thumbnail_style": "curiosity",
+ "thumbnail_masthead": "1956",
+ "thumbnail_focus": "the bubble-top car",
+ "screen_hook": "HE LET GO OF THE *WHEEL*",
+ "wikipedia_topics": [
+  "General Motors Firebird",
+  "General Motors Motorama",
+  "Design for Dreaming",
+  "History of self-driving cars"
+ ],
+ "narration_segments": [
+  {
+   "text": "In 1956, a father let go of the wheel on a fast highway. And the car drove on, while his family sat back in the cool air.",
+   "visual": "Design for Dreaming Firebird II highway"
+  },
+  {
+   "text": "It was a General Motors film called Key to the Future. A family is stuck in hot, crawling traffic. Then the picture leaps ahead, and they are gliding down an empty road that does the steering for them.",
+   "visual": "1950s highway traffic jam"
+  },
+  {
+   "text": "The car was real. The Firebird Two had a body of pure titanium and a turbine engine. More than two million people came to the show it starred in.",
+   "visual": "Firebird II 1956 Motorama"
+  },
+  {
+   "text": "But its guidance system did not work. It was waiting for a wire under every highway, and that wire never came.",
+   "visual": "1950s highway construction"
+  },
+  {
+   "text": "Still, picture the children who saw it, whispering in the back seat all the way home: one day, that will be us. Would you have let go of the wheel? The full story is in the description and on our channel. Subscribe, and come back to the 1900s with us.",
+   "visual": "1950s family driving car"
+  }
+ ],
+ "closing_thought": {
+  "type": "question",
+  "text": "Would you have let go of the wheel?",
+  "by": ""
+ },
+ "search_queries": [
+  "Design for Dreaming",
+  "Firebird II 1956",
+  "General Motors Motorama",
+  "1950s highway traffic",
+  "1950s family car"
+ ],
+ "description": "In 1956, General Motors showed families a film in which the car did the driving. The Firebird II was a real turbine car with a titanium body, but its guidance system was never operational: it was built for a highway that did not exist. This is the story of a beautiful promise.",
+ "tags": [
+  "Firebird II",
+  "General Motors",
+  "Motorama",
+  "1956",
+  "self-driving car",
+  "concept car",
+  "retro futurism",
+  "1950s",
+  "vintage cars"
+ ]
+}

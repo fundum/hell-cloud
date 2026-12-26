@@ -78,6 +78,16 @@ def blocked_terms_in(*texts: Any) -> list[str]:
     return sorted(found)
 
 
+_SENSITIVE_RE = re.compile(r"\b(?:" + "|".join(config.SENSITIVE_FOOTAGE) + r")\b", re.IGNORECASE)
+
+
+def sensitive_footage(*texts: Any) -> str:
+    """The first warning sign that a film shows real suffering, cruelty or nudity, or ""."""
+    m = _SENSITIVE_RE.search(" ".join(" ".join(map(str, t)) if isinstance(t, (list, tuple)) else str(t or "")
+                                      for t in texts))
+    return m.group(0) if m else ""
+
+
 # ---------------------------------------------------------------------------
 # HTTP with retries + per-host throttling
 # ---------------------------------------------------------------------------
@@ -113,11 +123,12 @@ def http() -> "requests.Session":
 def throttle(url: str) -> None:
     host = urlparse(url).netloc.lower()
     interval = config.HOST_MIN_INTERVAL.get(host, 0.15)
-    with _host_lock:
-        wait = _host_last.get(host, 0) + interval - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        _host_last[host] = time.monotonic()
+    with _host_lock:                 # book the next free slot, then wait without blocking other hosts
+        now = time.monotonic()
+        slot = max(now, _host_last.get(host, 0) + interval)
+        _host_last[host] = slot
+    if slot > now:
+        time.sleep(slot - now)
 
 
 def host_blocked(url: str) -> bool:

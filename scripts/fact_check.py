@@ -214,6 +214,15 @@ def _supported(data: dict, script: dict, refs: str) -> bool:
                   "home homes house".split())
     shared = (names & told & set(words)) - generic
     if not shared:
+        # "It also featured a guidance system...": the name stands just before the quoted sentence.
+        # Accepted only when the quote itself tells the same specific thing as the story.
+        same = {w for w in words if len(w) > 5} & told - generic
+        i = next((hay.find(r) for r in runs if r in hay), -1)
+        near = set(hay[max(0, i - 500):i].split()) if i >= 0 else set()
+        story = {norm(w) for w in re.findall(r"\b[A-Z][\w'-]{3,}", str(data.get("central_claim", "")))} - generic
+        if len(same) >= 3 and len(story & near & told) >= 1:
+            shared = story & near
+    if not shared:
         log.info("  the evidence names nothing from the story: %r", str(data.get("evidence", ""))[:200])
     return bool(shared)
 

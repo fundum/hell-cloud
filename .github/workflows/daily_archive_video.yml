@@ -24,6 +24,10 @@ on:
         description: "Daily batch: peak (peak-hour slots), a number of hours between videos, or 0 (all at once)"
         type: string
         default: "peak"
+      scripts:
+        description: "Daily mode: folder with short.json + long.json to use instead of writing new scripts"
+        type: string
+        default: ""
       dry_run:
         description: "Build the video but skip the upload"
         type: boolean
@@ -79,10 +83,13 @@ jobs:
         run: python main.py --check
 
       - name: Build (and upload) video
+        env:
+          SCRIPTS: ${{ inputs.scripts }}
         run: |
           ARGS="--privacy ${{ inputs.privacy || 'public' }} --publish-schedule ${{ inputs.publish_schedule || 'peak' }}"
           if [ "${{ inputs.mode || 'daily' }}" = "daily" ]; then
             ARGS="$ARGS --daily"
+            if [ -n "$SCRIPTS" ]; then ARGS="$ARGS --script $SCRIPTS/short.json --long-script $SCRIPTS/long.json"; fi
           else
             ARGS="$ARGS --format ${{ inputs.format || 'short' }}"
           fi
@@ -98,6 +105,15 @@ jobs:
             output/
             temp/script.json
           retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload contact sheets
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheets-${{ github.run_number }}
+          path: output/sheets/
+          retention-days: 14
           if-no-files-found: ignore
 
       - name: Commit history

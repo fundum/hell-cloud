@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
 from scripts.utils import (  # noqa: E402
     blocked_terms_in, download, ffmpeg_bin, get_json, get_logger, has_video_stream,
-    probe_duration, read_json, strip_html, write_json,
+    probe_duration, read_json, sensitive_footage, strip_html, write_json,
 )
 
 log = get_logger("fetch")
@@ -125,7 +125,7 @@ def search_wikimedia(query: str, kind: str) -> list[Candidate]:
         "gsrsearch": f"{query} filetype:{'bitmap' if kind == 'image' else 'video'}",
         "gsrlimit": str(config.SEARCH_RESULTS_PER_QUERY),
         "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata",
-        "iiextmetadatafilter": "LicenseShortName|License|Artist|Credit|Restrictions",
+        "iiextmetadatafilter": "LicenseShortName|License|Artist|Credit|Restrictions|ImageDescription|Categories",
     }
     if kind == "image":
         params["iiurlwidth"] = str(config.WIKIMEDIA_THUMB_WIDTH)
@@ -138,7 +138,8 @@ def search_wikimedia(query: str, kind: str) -> list[Candidate]:
         lic = classify_license(meta.get("License", {}).get("value", ""),
                                meta.get("LicenseShortName", {}).get("value", ""))
         title = _clean_title(p.get("title", ""))
-        if not lic or blocked_terms_in(title):
+        if not lic or blocked_terms_in(title) or sensitive_footage(
+                title, *(strip_html(meta.get(k, {}).get("value", "")) for k in ("ImageDescription", "Categories"))):
             continue
         if kind == "image":
             if info.get("mime") in ("image/gif", "image/svg+xml"):
@@ -173,7 +174,7 @@ def search_nasa(query: str, kind: str) -> list[Candidate]:
         d = (item.get("data") or [{}])[0]
         nasa_id, title = d.get("nasa_id"), d.get("title", "")
         text = " ".join(str(d.get(k, "")) for k in ("description", "photographer", "secondary_creator"))
-        if not nasa_id or _COPYRIGHT_RE.search(text) or blocked_terms_in(title):
+        if not nasa_id or _COPYRIGHT_RE.search(text) or blocked_terms_in(title) or sensitive_footage(title, text):
             continue
         if not relevant(query, title, " ".join(d.get("keywords") or []), str(d.get("description", ""))[:400]):
             continue
@@ -248,6 +249,9 @@ def search_archive(query: str, kind: str, years: tuple[int, int] | None = None) 
             year = 0
         if (year >= 2000 and not re.search(r"\b19\d\d", title)) or re.search(r"\b20\d\d\b", title):
             continue  # modern uploads / modern footage, not archival material
+        if sensitive_footage(title, _first(doc.get("subject")), _first(doc.get("description"))):
+            log.info("  - skipped sensitive footage: %s", title[:60])
+            continue
         if blocked_terms_in(title) or not relevant(query, title, _first(doc.get("subject")),
                                                    _first(doc.get("description"))[:800]):
             continue
@@ -300,6 +304,12 @@ def resolve_archive(c: Candidate) -> str:
                 break
         if best:
             c.extra["duration"] = _ia_length(best.get("length"))
+            # one small preview frame per 30-60 s of film; the number in the name is the second
+            base = f"https://{data['server']}{data['dir']}/" if data.get("server") and data.get("dir") else \
+                config.ARCHIVE_DOWNLOAD_URL.format(identifier=ident, filename="")
+            stem = re.escape(best["name"].rsplit("/", 1)[-1][:-4])
+            found = [(re.search(rf"\.thumbs/{stem}_(\d{{6}})\.jpg$", str(f.get("name", ""))), f) for f in files]
+            c.extra["thumbs"] = sorted((int(m.group(1)), base + quote(f["name"])) for m, f in found if m)
     else:
         jpgs = [f for f in files if str(f.get("format", "")).upper() == "JPEG"
                 and not f.get("name", "").endswith("_thumb.jpg")
@@ -338,7 +348,8 @@ def search_loc(query: str, kind: str) -> list[Candidate]:
     for r in (data or {}).get("results", []):
         title = r.get("title", "")
         item_url = (r.get("id") or r.get("url") or "").replace("http://", "https://")
-        if not item_url or not r.get("image_url") or r.get("access_restricted") or blocked_terms_in(title):
+        if not item_url or not r.get("image_url") or r.get("access_restricted") or blocked_terms_in(title) \
+                or sensitive_footage(title, r.get("description"), r.get("subject")):
             continue
         out.append(Candidate(
             provider="loc", kind="image", title=str(title)[:160], source_url=item_url,
@@ -404,18 +415,20 @@ def _normalise_image(src: Path, dest: Path) -> bool:
             src.unlink(missing_ok=True)
 
 
-def _remote_trim(url: str, dest: Path, known_duration: float = 0.0, at: float = 0.2) -> bool:
+def _remote_trim(url: str, dest: Path, known_duration: float = 0.0, at: float = 0.2,
+                 start: float | None = None, seconds: float = 0.0) -> bool:
     """Grab a short silent clip from a remote film without downloading all of it.
-    at: where to start, as a fraction of the film's length."""
+    at: where to start, as a fraction of the film's length (or `start`, in seconds)."""
     dur = known_duration or probe_duration(url, timeout=45)
-    clip = config.VIDEO_CLIP_SECONDS
+    clip = seconds or config.VIDEO_CLIP_SECONDS
     if dur and dur < 3:
         return False
     # skip title cards / leaders: start ~20% in
-    start = max(0.0, min(dur * at, dur - clip - 1)) if dur else 5.0
+    if start is None:
+        start = max(0.0, min(dur * at, dur - clip - 1)) if dur else 5.0
     cmd = [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-y",
            "-rw_timeout", "30000000", "-user_agent", config.USER_AGENT,
-           "-ss", f"{start:.2f}", "-i", url, "-t", str(clip), "-an",
+           "-ss", f"{start:.2f}", "-i", url, "-t", f"{clip:.2f}", "-an",
            "-vf", "scale='min(1920,iw)':-2,fps=30,format=yuv420p",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", str(dest)]
     try:
@@ -634,6 +647,18 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
     slots = segment_slots(script)
     extra_q = script.get("search_queries", [])
     f = Fetcher()
+    from scripts import scout
+    from scripts.storyboard import UnsafeFootage, arrange
+    try:
+        film = scout.film_plan(script, fmt, slots, f)
+    except UnsafeFootage:
+        raise
+    except Exception as exc:
+        log.warning("Scouting whole films failed (%s); fetching clip by clip", str(exc)[:200])
+        film = None
+    if film:
+        return _finish(film, f, script, fmt)
+    f = Fetcher()
     plan = []
     clip_load: dict[str, int] = {}   # shots assigned to each film clip so far
     # keywords from the title as a last search for footage, e.g. "Robot Smoked Cigarettes"
@@ -747,14 +772,26 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
             ids.append(cand)
             f.assets[cand]["uses"] += 1
 
-    from scripts.storyboard import arrange
+
+    def more(words: str) -> list[str]:
+        """Extra film for a part of the story that nothing fits: same years first, then any."""
+        return f.era_film([words], era_years(script), 1, 10_000) + f.take(words, "video", 1)
+
+    f.deadline = max(f.deadline, time.monotonic() + config.STORYBOARD_FETCH_SECONDS)
     try:
-        directed = arrange(plan, f.assets, script, fmt)
+        directed = arrange(plan, f.assets, script, fmt, more)
+    except UnsafeFootage:
+        raise
     except Exception as exc:  # the edit is an improvement, never a reason to lose the video
         log.warning("Storyboard skipped: %s", exc)
         directed = False
     if not directed and not any(p.get("starts") for p in plan):
         open_on_best_clip(plan, f.assets, script)
+    return _finish(plan, f, script, fmt)
+
+
+def _finish(plan: list[dict], f: Fetcher, script: dict, fmt: str) -> dict:
+    """Write the manifest and the credits for the footage that is really used."""
     used = {a for p in plan for a in p["assets"]}
     assets = {k: v for k, v in f.assets.items() if k in used}
     manifest = {"format": fmt, "segments": plan, "assets": assets}
