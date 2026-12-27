@@ -60,6 +60,10 @@ HOW TO JUDGE:
   unsupported: reject it. An article on the general subject (electricity, railways, cinema)
   does not prove that one particular house, train or show existed.
 
+- YEARS are flexible: a year that is a few years off, or that the references can't settle, is NEVER a
+  reason to reject a true story. Put the right year in everywhere (title, year, hook, segments) when
+  the references give it; otherwise write "around 1905" or "the early 1900s". The verdict is "fixed".
+
 WHAT NOT TO CHECK (storytelling, leave alone):
 - Sensory atmosphere and scene-setting ("imagine the smell of coal smoke"), emotional
   reflections, questions to the viewer, the channel line and sign-off, and general
