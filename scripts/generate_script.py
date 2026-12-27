@@ -209,10 +209,11 @@ Choose something with strong visual potential in PUBLIC-DOMAIN archives (NASA, W
 Commons, Internet Archive / Prelinger, Library of Congress): photos, newsreels, educational
 films, expedition footage.
 
-GUARDRAIL (light touch): avoid political and confidential/classified material - elections,
-political figures as the subject, policy debates, classified or leaked documents, espionage,
-partisan propaganda, war atrocities. Historical context is fine in passing, but the story's
-centre must be culture, science, nature, daily life, inventions or wonder.
+GUARDRAIL (strict): no politics and no military. Never choose elections, politicians, governments,
+policy debates, protests, classified or leaked documents, espionage, propaganda, wars, battles,
+armies, soldiers, weapons, warships, bombers or nuclear tests as the subject, and keep them out of
+the title, hook, description and tags. A few words of context are fine when the story needs them.
+Everything else that is true, filmed and in the public domain is open.
 
 {formats.menu(fmt, options)}
 
