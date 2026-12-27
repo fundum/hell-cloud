@@ -428,6 +428,7 @@ def run_daily(args: argparse.Namespace) -> int:
     run_day = datetime.now(timezone.utc) + timedelta(hours=config.PEAK_TIMEZONE_OFFSET_HOURS)
     run_midnight = (run_day.replace(hour=0, minute=0, second=0, microsecond=0)
                     - timedelta(hours=config.PEAK_TIMEZONE_OFFSET_HOURS))  # IST midnight, in UTC
+    late_run = datetime.now(timezone.utc) > run_midnight + timedelta(hours=config.PEAK_LAST_HOUR)
     base: datetime | None = None   # first upload time (gap mode)
     shorts_done = 0
 
@@ -442,11 +443,10 @@ def run_daily(args: argparse.Namespace) -> int:
             hours = config.PEAK_SLOTS.get(key)
             if hours is None:
                 return None
-            when = run_midnight + timedelta(hours=hours)
+            when = run_midnight + timedelta(hours=hours, days=1 if late_run else 0)    # never at night
             if when > now + timedelta(minutes=10):
                 return when
-            late = now > run_midnight + timedelta(hours=config.PEAK_LAST_HOUR)
-            return when + timedelta(days=1) if late else None      # never public at night
+            return None
         try:  # numeric gap in hours
             gap = timedelta(hours=float(schedule))
         except ValueError:
