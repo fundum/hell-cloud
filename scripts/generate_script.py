@@ -26,7 +26,7 @@ from scripts.utils import blocked_terms_in, get_logger, read_json, write_json  #
 log = get_logger("script")
 
 SYSTEM_INSTRUCTION = f"""You are the head writer of "{config.CHANNEL_NAME}", a YouTube channel that
-brings real 20th-century archival footage and photographs back to life with warm, curious,
+brings real archival footage, photographs and old pictures back to life with warm, curious,
 original documentary storytelling. Your narration feels like a warm, gentle voice taking the
 listener by the hand and walking them back in time: calm, unhurried, full of feeling and
 small human details, the kind of voice people find peaceful to listen to at the end of a
@@ -145,7 +145,7 @@ def build_prompt(fmt: str, history: dict, avoid_note: str = "", theme: str | Non
     if stories and len(stories) == 1:
         s = stories[0]
         task = f"""Today is {date.today().isoformat()}. Today's channel Short told this TRUE
-20th-century story:
+story from the past:
 "{s["title"]}" - {s.get("hook", "")}
 (Short narration, for reference: {" ".join(g.get("text", "") for g in s.get("narration_segments", []))[:1500]})
 
@@ -171,7 +171,7 @@ with on-screen captions that explain every shot and an original music score:
     elif stories:
         listed = "\n".join(f'{i}. "{s["title"]}" - {s.get("hook", "")}' for i, s in enumerate(stories, 1))
         task = f"""Today is {date.today().isoformat()}. Today's channel Shorts told these TRUE
-20th-century stories:
+stories from the past:
 {listed}
 
 Write {kind} that tells ALL of these stories in much greater depth, as one chapter per
@@ -189,21 +189,29 @@ Themes for reference:
                  'if a clearly better subject lies elsewhere, take it and return the theme id that fits it.'
                  if theme in config.THEMES else "")
         task = f"""Today is {date.today().isoformat()}. Pick the single most fascinating, viral-worthy TRUE
-story from the 20th century (1900-1999) for {kind}. You have full creative freedom
-across - and may blend - these themes, and may leave them for any better subject of 1900-1999:
+story from the past (ANY year up to 1999: 1650, 1790, 1870 and 1950 are all welcome) for {kind}. You have full creative freedom
+across - and may blend - these themes, and may leave them for any better subject of any year up to 1999:
 {themes}
 {focus}"""
     return task + f"""
 WHAT THIS VIDEO OFFERS (the theme only says where to look; this decides the subject and fills the script):
 {formats.CONTENT[content]}
 ON THIS DAY: today is {date.today():%B %d}. If a genuinely strong story (that fits the rules)
-happened on this date or this week in 1900-1999, prefer it and mention it naturally
+happened on this date or this week in any year up to 1999, prefer it and mention it naturally
 ("On this day in 1925 ..."); its title may start with the date, e.g. "{date.today():%b %d}, 1925: ...".
 Only do this if you are CERTAIN of the exact date (well-documented events); otherwise pick
 the best story regardless of date. Never force a weak story just for the date.
 MOVING FOOTAGE MATTERS MOST: viewers watch real archival film far longer than still photos,
 so prefer stories that surely have public-domain FILM (Prelinger/educational/industrial films,
 newsreels, NASA mission footage, expedition reels, home movies).
+
+STORIES FROM BEFORE 1895 happened before film existed. They are shown with LATER film of the same places,
+nature, animals, ships, buildings, tools and hand crafts, and with paintings, prints and early photographs.
+So choose one whose places and things can still be filmed or were often painted (a volcano, a city fire, a
+lighthouse, a voyage, a comet, a clock, a bridge, a species), make every "visual" and "search_queries" phrase
+name those things ("sailing ship storm", "Vesuvius eruption", "Great Fire of London") without words like painting, print or
+antique, never say or
+hint that the event itself was filmed, and never call the title real footage.
 
 Choose something with strong visual potential in PUBLIC-DOMAIN archives (NASA, Wikimedia
 Commons, Internet Archive / Prelinger, Library of Congress): photos, newsreels, educational
@@ -225,7 +233,7 @@ Do NOT repeat any of these past stories (pick a clearly different story):
 WRITING RULES
 - TITLE (most important for clicks). First write 5 different "title_options", then set
   "title" to the single strongest one. Every title must:
-  * start with the year or decade + colon, e.g. "1958: ..." or "1920s: ..." (or the
+  * start with the year or decade + colon, e.g. "1958: ...", "1920s: ..." or "1783: ..." (or the
     date + year for on-this-day stories, e.g. "Dec 26, 1925: ...");
   * be 40-65 characters in total (longer gets cut off in search and the Shorts feed);
   * open a curiosity gap: a surprising, specific, concrete detail that makes people need
@@ -504,7 +512,7 @@ def pick_title(script: dict) -> str:
     chosen = clean(script.get("title", ""))
     options = [clean(t) for t in (script.get("title_options") or []) if str(t).strip()]
     good = lambda t: 30 <= len(t) <= 70 and re.match(
-        r"^((1[89]\d\d|19\d0s)|[A-Z][a-z]{2,8}\.? \d{1,2}, 19\d\d)", t)
+        r"^(1\d\d\ds?|[A-Z][a-z]{2,8}\.? \d{1,2}, 1\d\d\d)", t)
     if chosen and good(chosen):
         return chosen[:100]
     for t in options:
@@ -554,7 +562,7 @@ def validate(script: dict, fmt: str) -> dict:
             s["visual"] = script["search_queries"][0] if script["search_queries"] else script["title"]
     year = str(script.get("year") or "").strip()
     if not year:
-        m = re.search(r"\b(19\d0s|19\d\d)\b", script["title"])
+        m = re.search(r"\b(1\d\d0s|1\d\d\d)\b", script["title"])
         year = m.group(1) if m else ""
     script["year"] = year
     if script.get("theme") not in config.THEMES:

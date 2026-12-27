@@ -28,7 +28,7 @@ import config  # noqa: E402
 from scripts import fetch_archive as fa  # noqa: E402
 from scripts import formats  # noqa: E402
 from scripts import storyboard as sb  # noqa: E402
-from scripts.utils import download, ffmpeg_bin, get_logger  # noqa: E402
+from scripts.utils import before_film, download, ffmpeg_bin, get_logger, story_year  # noqa: E402
 
 log = get_logger("scout")
 
@@ -43,6 +43,8 @@ def find_films(script: dict, fmt: str, f: "fa.Fetcher") -> list["fa.Candidate"]:
     said = [w for s in segs for w in re.findall(r"[a-z]{4,}", s.get("visual", "").lower()) if w not in fa._STOP]
     words = [w for w, _ in Counter(said).most_common(8)] + config.ERA_FILM_WORDS
     words = list(dict.fromkeys(words))[:12]
+    if before_film(script):                  # streets and cars of the 1900s would be wrong here
+        words = []
 
     def era(w: str) -> list:
         try:
@@ -205,24 +207,30 @@ class Scout(sb.Reel):
 
 
 def _far_in_time(title: str, script: dict) -> bool:
-    """The title's own year is more than 30 years from the story (an older building, a modern copy)."""
-    m = re.search(r"1[89]\d\d", str(script.get("year", "")))
-    years = [int(y) for y in re.findall(r"(?<!\d)(1[89]\d\d|20\d\d)(?!\d)", title)]
-    return bool(m and years and min(abs(y - int(m.group())) for y in years) > 30)
+    """The title's own year is more than 30 years from the story (an older building, a modern copy).
+    For stories older than film, prints and photos made up to 1930 are fine."""
+    y0 = story_year(script)
+    years = [int(y) for y in re.findall(r"(?<!\d)(1\d\d\d|20\d\d)(?!\d)", title)]
+    if y0 and years and before_film(script):
+        return min(years) > 1930
+    return bool(y0 and years and min(abs(y - y0) for y in years) > 30)
 
 
 def photo_fits(path: Path, title: str, text: str, script: dict) -> str:
     """What the photo shows, or "" when Gemini finds it wrong for these words (or cannot look)."""
     from google.genai import types
 
+    from scripts.vision import _preview
+
     d = sb._call([
         f'A history documentary, "{script.get("title", "")}" ({script.get("year", "")}), may show this photo while '
         f'these words are spoken:\n"{text}"\nThe archive calls the photo: "{title}".\n'
         "Would a careful editor use it? Answer no when it shows a known person, event, place or product the words "
-        "are not about, when it is clearly from other years or modern, when it is mostly text or a document, "
+        "are not about, " + ("when it shows modern life (a painting or print made later is fine), " if before_film(script)
+           else "when it is clearly from other years or modern, ") + "when it is mostly text or a document, "
         "unclear, or shows suffering or nudity.\n"
         'Return ONLY JSON: {"photo": [{"see": "6-14 plain words", "fit": 0-10, "use": true or false}]}',
-        types.Part.from_bytes(data=path.read_bytes(), mime_type="image/jpeg")], "photo")
+        types.Part.from_bytes(data=_preview(path), mime_type="image/jpeg")], "photo", cheap_first=True)
     got = ((d or {}).get("photo") or [{}])[0]
     good = isinstance(got, dict) and got.get("use") is True and (sb._ints(got.get("fit"), 11) or [0])[0] >= 7
     return str(got.get("see") or "photo")[:140] if good else ""
@@ -252,7 +260,8 @@ def _photo(scout: Scout, query: str, need: int, part: int, tag: str) -> str | No
 
 def add_photos(scout: Scout, script: dict, plan: list[dict], weak: dict[int, str], fmt: str) -> int:
     """Swap a few film shots for photos: real people when they are named, then parts no film fits."""
-    left = math.ceil(sum(p["shots"] for p in plan) * config.MAX_STILL_SHARE[fmt])
+    old = before_film(script)
+    left = math.ceil(sum(p["shots"] for p in plan) * (config.OLD_STILL_SHARE if old else config.MAX_STILL_SHARE[fmt]))
     segs, added = script["narration_segments"], 0
     jobs, seen = [], set()
     for p in plan:
@@ -261,7 +270,14 @@ def add_photos(scout: Scout, script: dict, plan: list[dict], weak: dict[int, str
             if name not in seen:
                 seen.add(name)
                 jobs.append((p, name, 9, int(text.index(name) / len(text) * p["shots"]), name))
-    jobs += [(p, segs[p["index"]].get("visual", ""), 2, p["shots"] - 1, "the scene") for p in plan if p["index"] in weak]
+    jobs += [(p, segs[p["index"]].get("visual", ""), 2, p["shots"] - 1, "the scene") for p in plan if p["index"] in weak or old]
+    if old:                                   # more pictures: the middle of every part, and the story's own searches
+        extra = script.get("search_queries") or []
+        topics = [t for t in (re.sub(r"\(.*?\)", "", str(t)).strip() for t in script.get("wikipedia_topics") or []) if t]
+        if topics:                            # paintings and prints of the subject itself come first
+            jobs = [(p, topics[i % len(topics)], 2, p["shots"] // 2, "the subject") for i, p in enumerate(plan[1:])] + jobs
+        jobs += [(p, segs[p["index"]].get("visual", ""), 1, p["shots"] // 2, "the scene") for p in plan if p["shots"] > 2]
+        jobs += [(p, q, 2, 0, "the story") for p, q in zip(plan[1:], extra)]
     for p, query, need, at, tag in jobs:
         if added >= left:
             break

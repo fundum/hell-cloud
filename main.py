@@ -65,7 +65,7 @@ def chapter_lines(script: dict) -> list[str]:
 
 def decade_of(year: str) -> str:
     """'1947' -> '1940s'; '1920s' -> '1920s'; anything else -> ''."""
-    m = re.match(r"(19\d)\d", str(year or ""))
+    m = re.match(r"(1\d\d)\d", str(year or ""))
     return f"{m.group(1)}0s" if m else ""
 
 
@@ -119,7 +119,7 @@ def build_description(script: dict, credit_lines: list[str], fmt: str) -> str:
         "Chapters:\n" + "\n".join(chapters) if chapters else "",
         SHORTS_HERE if fmt == "long" else "",
         hashtags.strip(),
-        f"{config.CHANNEL_NAME} - real 20th-century archives, original storytelling.",
+        f"{config.CHANNEL_NAME} - real historical archives, original storytelling.",
         "Narration is an original script voiced with a synthetic (text-to-speech) voice.",
         "Archival sources & licenses (public domain / open license):",
     ]

@@ -30,8 +30,8 @@ class FactCheckRejected(ValueError):
     """The story's core premise is false or can't be supported."""
 
 
-PROMPT = """You are a meticulous history fact-checker for a YouTube channel about the 20th
-century. Check this script BEFORE it is published.
+PROMPT = """You are a meticulous history fact-checker for a YouTube channel about the past
+(any year up to 1999). Check this script BEFORE it is published.
 
 WHAT TO CHECK (facts):
 - Years and dates: the year in the title/hook must be when the event happened or when the
@@ -44,7 +44,9 @@ WHAT TO CHECK (facts):
   invented quote is an error.
 - Footage claims: "rare footage", "real footage", "filmed" etc. are fine as framing, but what
   they claim to show must have been possible (e.g. no film of an animal after it went
-  extinct, no colour film before it existed, no footage before film was invented).
+  extinct, no colour film before it existed, no footage before film was invented). A story from before
+  about 1895 may be told with later film of its places and with paintings; it is only wrong when the
+  script says the event itself was filmed.
 
 - Promises shown as reality: a concept car, prototype, advert or promotional film must be
   described as that ("GM's film showed...", "the plan was..."), never as something that

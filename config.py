@@ -104,7 +104,7 @@ THEMES = {
     "open_archive": {
         "label": "Anything From the Archives",
         "brief": (
-            "any other true subject of 1900-1999 with public-domain film: sport, music, "
+            "any other true subject of any year up to 1999: old cities, voyages, inventions, sport, music, "
             "cinema, dance, trains, ships, aircraft, bridges, medicine, food, animals, "
             "weather, disasters and rescues, science, art, travel, any country."
         ),
@@ -270,7 +270,7 @@ ARCHIVE_DOWNLOAD_URL = "https://archive.org/download/{identifier}/{filename}"
 ARCHIVE_DETAILS_URL = "https://archive.org/details/{identifier}"
 
 LOC_SEARCH_URL = "https://www.loc.gov/photos/"
-LOC_DATES = "1900/1999"
+LOC_DATES = "1600/1999"
 
 # Provider order when nothing in the query suggests otherwise (stills).
 PROVIDER_ORDER = ["wikimedia", "archive", "loc", "nasa"]
@@ -300,6 +300,10 @@ ERA_FILM_WORDS = ["street", "family", "city", "people", "work", "train", "home",
 # Photos: at most this share of a video's shots. Film comes first; a photo is used for a real person
 # the narration names, and for parts no film fits.
 MAX_STILL_SHARE = {"short": 0.1, "long": 0.12}
+# Stories may come from any year up to 1999. Before this year nothing was filmed: such a story is shown with
+# later film of its places, objects, animals and crafts, plus many more paintings, prints and early photos.
+FIRST_FILM_YEAR = 1895
+OLD_STILL_SHARE = 0.45
 # Film editor step (scripts/storyboard.py): what counts as a usable frame, and how many
 # moments Gemini looks at when matching the pictures to the words.
 FRAME_MIN_LUMA, FRAME_MAX_LUMA, FRAME_MIN_CONTRAST = 34, 225, 20
@@ -353,7 +357,7 @@ HOST_MIN_INTERVAL = {
     "www.loc.gov": 1.2,
     "loc.gov": 1.2,
     "tile.loc.gov": 0.5,
-    "commons.wikimedia.org": 1.0,
+    "commons.wikimedia.org": 1.5,
     "upload.wikimedia.org": 0.2,
     "archive.org": 0.5,
     "images-api.nasa.gov": 0.3,

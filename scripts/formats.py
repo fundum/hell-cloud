@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
-from scripts.utils import get_logger  # noqa: E402
+from scripts.utils import before_film, get_logger  # noqa: E402
 
 log = get_logger("format")
 
@@ -500,5 +500,7 @@ def end_line(seed: str) -> str:
 
 
 def tagline(script: dict) -> str:
-    return _pick(TAGLINES, str(script.get("topic_key") or script.get("title"))).format(
-        year=script.get("year") or "the 1900s")
+    # nothing older than film can be promised "on real film"
+    lines = [t for t in TAGLINES if "film" not in t and "footage" not in t] if before_film(script) else TAGLINES
+    return _pick(lines, str(script.get("topic_key") or script.get("title"))).format(
+        year=script.get("year") or "the past")

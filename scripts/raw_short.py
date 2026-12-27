@@ -10,6 +10,7 @@ numbered, a diary) changes from one to the next (scripts/formats.py).
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -17,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
 from scripts import formats  # noqa: E402
-from scripts.utils import check_streams, get_logger, probe_duration, read_json, run_ffmpeg  # noqa: E402
+from scripts.utils import before_film, check_streams, get_logger, probe_duration, read_json, run_ffmpeg  # noqa: E402
 
 log = get_logger("raw")
 
@@ -279,7 +280,8 @@ def build(long_script: dict, out: Path) -> dict | None:
         filled = [i for i, c in enumerate(cards) if c]
         for n, i in enumerate(filled, 1):
             cards[i] = f"{n}. {cards[i]}"
-    stamp = kind["stamp"].format(year=year or "THE 1900s", n=sum(1 for c in cards if c))
+    old = before_film(long_script)        # the film is younger than the story: never date it to the story's year
+    stamp = "OLD FILM, OLDER STORY" if old else kind["stamp"].format(year=year or "THE 1900s", n=sum(1 for c in cards if c))
     hook = long_script.get("raw_hook") or long_script.get("screen_hook") or long_script.get("title", "")
     config.RAW_CAPTIONS_FILE.write_text(
         build_ass(spec, total, hook, cards, year, times, closing, closing_start, stamp,
@@ -295,7 +297,8 @@ def build(long_script: dict, out: Path) -> dict | None:
     check_streams(out, total)
     log.info("Raw Short rendered: %.1fs from %d clips -> %s", total, len(clips), out)
     return {
-        "title": long_script.get("raw_title") or f"{long_script.get('year', '')} Raw Footage: {long_script.get('title', '')}"[:95],
+        "title": (f"On Old Film: {re.sub(r'^[^:]{0,20}: *', '', long_script.get('title', ''))}"[:95] if old else
+                  long_script.get("raw_title")) or f"{long_script.get('year', '')} Raw Footage: {long_script.get('title', '')}"[:95],
         "year": long_script.get("year", ""),
         "theme": long_script.get("theme", ""),
         "topic_key": f"{long_script.get('topic_key', 'story')}-raw",
@@ -306,8 +309,10 @@ def build(long_script: dict, out: Path) -> dict | None:
         "style": style,
         "thumbnail_focus": long_script.get("thumbnail_focus", ""),
         "closing_thought": long_script.get("closing_thought") or {},
-        "description": (f"Real archival film from {long_script.get('year') or 'the 1900s'}, edited by "
-                        f"{config.CHANNEL_NAME}: no voice-over, with a caption on every shot and "
+        "description": (("Old archival film of the places, things and crafts behind a story from "
+                         f"{long_script.get('year')}, edited by " if old else
+                         f"Real archival film from {long_script.get('year') or 'the 1900s'}, edited by ")
+                        + f"{config.CHANNEL_NAME}: no voice-over, with a caption on every shot and "
                         "an original music score. "
                         + str(long_script.get("description", "")).split("\n")[0]
                         + ("\n\nWhat you're seeing:\n" + "\n".join(f"\u2022 {c}" for c in cards if c)

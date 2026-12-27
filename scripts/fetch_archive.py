@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
 from scripts import formats  # noqa: E402
 from scripts.utils import (  # noqa: E402
-    blocked_terms_in, download, ffmpeg_bin, get_json, get_logger, has_video_stream,
+    before_film, blocked_terms_in, story_year, download, ffmpeg_bin, get_json, get_logger, has_video_stream, host_blocked,
     probe_duration, read_json, sensitive_footage, strip_html, write_json,
 )
 
@@ -123,14 +123,18 @@ def search_wikimedia(query: str, kind: str) -> list[Candidate]:
     params = {
         "action": "query", "format": "json", "formatversion": "2",
         "generator": "search", "gsrnamespace": "6",
-        "gsrsearch": f"{query} filetype:{'bitmap' if kind == 'image' else 'video'}",
+        "gsrsearch": f"{query} filetype:{'bitmap haslicense:unrestricted' if kind == 'image' else 'video'}",
         "gsrlimit": str(config.SEARCH_RESULTS_PER_QUERY),
         "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata",
         "iiextmetadatafilter": "LicenseShortName|License|Artist|Credit|Restrictions|ImageDescription|Categories",
     }
     if kind == "image":
         params["iiurlwidth"] = str(config.WIKIMEDIA_THUMB_WIDTH)
-    data = get_json(config.WIKIMEDIA_API_URL, params)
+    for wait in (4, 10, 0):
+        data = get_json(config.WIKIMEDIA_API_URL, params)
+        if (data and not data.get("error")) or host_blocked(config.WIKIMEDIA_API_URL):
+            break
+        time.sleep(wait)                      # "search is too busy": that is not "nothing found"
     pages = (data or {}).get("query", {}).get("pages", [])
     out = []
     for p in sorted(pages, key=lambda x: x.get("index", 999)):
@@ -595,8 +599,9 @@ class Fetcher:
 
 def era_years(script: dict) -> tuple[int, int]:
     """The years whose everyday film fits this story (wider where little film survives)."""
-    m = re.search(r"(19\d\d)", f"{script.get('year', '')} {script.get('title', '')}")
-    y = int(m.group(1)) if m else 1950
+    y = story_year(script) or 1950
+    if before_film(script):
+        return 1895, 1965                # old crafts, places and re-enactments; the editor keeps modern life out
     return (1895, 1922) if y < 1920 else (max(1910, y - 6), min(1999, y + 6))
 
 
@@ -667,12 +672,12 @@ def fetch(script: dict | None = None, fmt: str | None = None) -> dict:
     plan = []
     clip_load: dict[str, int] = {}   # shots assigned to each film clip so far
     # keywords from the title as a last search for footage, e.g. "Robot Smoked Cigarettes"
-    title_core = re.sub(r"^(1[89]\d\d|19\d0s)\s*[:\-]\s*", "", script.get("title", ""))
+    title_core = re.sub(r"^1\d\d\ds?\s*[:\-]\s*", "", script.get("title", ""))
     title_q = [q for q in (simplify(title_core), " ".join(title_core.split()[:3])) if q]
     years = era_years(script)
     shot_len = spec["shot_max"] + spec.get("crossfade", config.CROSSFADE)
     total_shots = sum(max(1, math.ceil(x / spec["shot_max"])) for x in slots)
-    stills_left = int(total_shots * config.MAX_STILL_SHARE.get(fmt, 0.0))
+    stills_left = int(total_shots * (config.OLD_STILL_SHARE if before_film(script) else config.MAX_STILL_SHARE.get(fmt, 0.0)))
 
     def cuts_left(a: str) -> int:
         """Fresh cuts still in a clip (the same seconds are never shown twice by choice)."""

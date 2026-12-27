@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
 from scripts import formats  # noqa: E402
-from scripts.utils import get_logger  # noqa: E402
+from scripts.utils import before_film, get_logger  # noqa: E402
 
 log = get_logger("story")
 
@@ -181,6 +181,9 @@ def _match(script: dict, plan: list[dict], menu: dict[int, str], opening: bool) 
         "- Match the FEELING too: warm or hopeful words never get crashes, wreckage, fire, illness or grief.\n"
         "- When the words name a real person, never show an unknown man or woman alone: viewers would think it "
         "is that person. Show the work, the place or the object instead.\n"
+        + ("- This happened BEFORE film was invented. Never show cars, trains, modern streets, factories or modern "
+           "clothes for it. Use nature, sea, animals, old buildings, ships, hand crafts, fire, tools and re-enactments.\n"
+           if before_film(script) else "") +
         "- Never use a scene that would puzzle a viewer hearing those words. Use each moment once at most, and "
         "prefer a high score.\n"
         '- "fit": 0-10, how well that part\'s shots show its words (10 = exactly, 5 = only the mood, 0 = unrelated). '

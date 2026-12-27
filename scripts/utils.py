@@ -85,6 +85,18 @@ def blocked_terms_in(*texts: Any) -> list[str]:
     return sorted(found)
 
 
+def story_year(script: dict) -> int | None:
+    """The year a story happened, from its "year" or title ("1790", "1870s", "Dec 26, 1925: ...")."""
+    m = re.search(r"\b(1\d\d\d)", f"{script.get('year', '')} {script.get('title', '')}")
+    return int(m.group(1)) if m else None
+
+
+def before_film(script: dict) -> bool:
+    """True when the story is older than moving pictures, so no film can show the event itself."""
+    y = story_year(script)
+    return bool(y and y < config.FIRST_FILM_YEAR)
+
+
 _SENSITIVE_RE = re.compile(r"\b(?:" + "|".join(config.SENSITIVE_FOOTAGE) + r")\b", re.IGNORECASE)
 
 
@@ -138,6 +150,9 @@ def throttle(url: str) -> None:
         time.sleep(slot - now)
 
 
+_host_warned: dict[str, int] = {}
+
+
 def host_blocked(url: str) -> bool:
     return urlparse(url).netloc.lower() in _host_blocked
 
@@ -147,6 +162,11 @@ def _note_status(url: str, status: int, body: str = "") -> None:
     # means this network is refused. Either way stop using the host for this run.
     if status == 429 or (status == 403 and ("Just a moment" in body or "cf-" in body)):
         host = urlparse(url).netloc.lower()
+        if status == 429 and host == "commons.wikimedia.org" and _host_warned.get(host, 0) < 3:
+            _host_warned[host] = _host_warned.get(host, 0) + 1     # asks for a pause, not a refusal
+            log.info("%s asks to slow down; pausing", host)
+            time.sleep(15)
+            return
         if host not in _host_blocked:
             log.warning("Rate limited by %s - skipping it for the rest of this run", host)
         _host_blocked.add(host)
