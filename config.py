@@ -55,12 +55,20 @@ CHANNEL_TAGS = ["back to the 1900s", "history", "time travel history", "old foot
 CHANNEL_KEYWORDS = ('"back to the 1900s" history "20th century" "archival footage" "old footage" '
                     '"time travel" "forgotten history" "vintage film" documentary "history shorts"')
 CHANNEL_DESCRIPTION = (
-    "Step back in time. Back to the 1900s takes you to the 20th century through real archival "
-    "film: forgotten inventions, everyday life, lost species, daring missions and true stories "
-    "that sound made up.\n\n"
-    "Every day: one story, told twice - a Short to spark your curiosity, and the full story in "
-    "a longer documentary.\n\n"
-    "All footage is public domain or openly licensed, with sources credited in every description."
+    "Step back in time. Back to the 1900s brings the past to life with real archival film, "
+    "photographs and paintings: true facts, real events, forgotten inventions, lost species, "
+    "daring missions and the everyday life of the people who were there.
+
+"
+    "New every day: a real-footage Short in the morning, the full documentary in the afternoon "
+    "and a story Short in the evening.
+
+"
+    "Every story is researched, fact-checked and written by us. All footage is public domain or "
+    "openly licensed, with sources credited in every description. Narration uses a synthetic voice.
+
+"
+    "Subscribe, and come back to the 1900s with us."
 )
 # Playlists each video is added to (created automatically if missing).
 PLAYLIST_SHORTS = "1900s in 60 Seconds"
@@ -456,7 +464,7 @@ SHORT_END_LINE_SECONDS = 4.5
 SUBSCRIBE_BADGE = "\u25B6 SUBSCRIBE \u00B7 BACK TO THE 1900s"   # on screen as each invite is spoken
 SUBSCRIBE_BADGE_SECONDS = 6.0
 # Real-footage Short (daily, after the long video): key film moments, edited with captions
-# that explain every shot and original music; no voice-over.
+# that explain every shot and original music, with two short spoken lines (RAW_VOICE).
 # When YouTube refuses an upload because of its daily limit (or with --hold), the finished videos
 # wait here and the next daily run publishes them instead of making new ones.
 NEXT_STORY_FILE = STATE_DIR / "next_story.json"   # {"scripts": folder}: the next daily run tells this story
@@ -470,6 +478,8 @@ RAW_MOMENTS = 28                   # moments of the long video shown to Gemini t
 RAW_MAX_SOURCE_CLIPS = 10          # film clips sampled for key moments (3 frames each)
 RAW_AMBIENT_DB = -14               # projector ambience when there is no music
 RAW_MUSIC = os.getenv("RAW_MUSIC", "true").lower() == "true"   # original score (scripts/music.py)
+RAW_VOICE = os.getenv("RAW_VOICE", "true").lower() == "true"   # two spoken lines: a hook and a closing fact
+RAW_DUCK = 0.3                     # music level while they are spoken
 RAW_MUSIC_DB = -6
 RAW_AMBIENT_UNDER_MUSIC_DB = -20
 RAW_ZOOM = 0.08                    # slow push-in / pull-out per shot (8%)

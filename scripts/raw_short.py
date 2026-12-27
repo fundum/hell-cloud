@@ -158,8 +158,44 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return head + "\n".join(lines) + "\n"
 
 
+def spoken_lines(script: dict, cards: list[str], guess: bool) -> tuple[str, str]:
+    """Two short sentences for the narrator: a hook for the first shot and one surprising fact near the end.
+    The film and the music carry everything in between. ("", "") when Gemini cannot answer."""
+    from scripts.storyboard import _call
+
+    told = " ".join(g.get("text", "") for g in script.get("narration_segments", []))[:5000]
+    d = _call([
+        f'Story: "{script.get("title", "")}" ({script.get("year", "")}). {told}\n\n'
+        "A Short of archival film about it has these captions:\n" + "\n".join(f"- {c}" for c in cards if c)
+        + "\n\nWrite two spoken sentences for a calm, warm narrator, in plain words, only with facts from the story:\n"
+        '"open": 8-13 words, a hook with the most surprising concrete detail'
+        + (", WITHOUT giving away what the thing is" if guess else "") + ".\n"
+        '"close": 9-15 words, the one fact that makes the viewer see it differently; not in the captions.\n'
+        'Return ONLY JSON: {"lines": [{"open": str, "close": str}]}'], "lines", cheap_first=True)
+    got = ((d or {}).get("lines") or [{}])[0]
+    clean = lambda k: re.sub(r"[<>{}\\*]", "", str(got.get(k) or "")).strip() if isinstance(got, dict) else ""
+    return tuple(t if 5 <= len(t.split()) <= 19 else "" for t in (clean("open"), clean("close")))
+
+
+def record(text: str, name: str, voice: str, room: float) -> tuple[Path, float] | None:
+    """(sound file, seconds) of one spoken line, slightly quicker when it would not fit its shot."""
+    from scripts.generate_voice import synthesize
+
+    raw, wav = config.TEMP_DIR / f"{name}.mp3", config.TEMP_DIR / f"{name}.wav"
+    try:
+        synthesize(text, raw, narrator=voice)
+        length = probe_duration(raw) or 0
+        speed = min(1.18, max(1.0, length / room))
+        run_ffmpeg(["-i", raw, "-af", f"atempo={speed:.3f},aresample=48000", "-ac", "1", wav])
+        length = probe_duration(wav) or 0
+        return (wav, length) if 0 < length <= room + 1.0 else None
+    except Exception as exc:                 # the Short still works without it
+        log.warning("Spoken line skipped: %s", str(exc)[:150])
+        return None
+
+
 def mux(video: Path, total: float, out: Path, music: Path | None = None,
-        grade: str = config.VINTAGE_FILTER) -> None:
+        grade: str = config.VINTAGE_FILTER, voices: list[tuple[Path, float, float]] = ()) -> None:
     """Burn captions + vintage look; audio = original music + projector ambience."""
     from scripts.render_video import pick_ambient
 
@@ -183,6 +219,17 @@ def mux(video: Path, total: float, out: Path, music: Path | None = None,
     else:  # silent track: YouTube handles videos without audio poorly
         inputs = ["-i", video, "-f", "lavfi", "-t", f"{total:.3f}", "-i", "anullsrc=r=48000:cl=mono"]
         af = "[1:a]anull[a]"
+    if voices:                               # the music steps back while somebody speaks
+        n = sum(1 for x in inputs if x == "-i")
+        talk = "+".join(f"between(t,{at - 0.25:.2f},{at + d + 0.25:.2f})" for _, at, d in voices)
+        bed, tail = af.rsplit(fade, 1) if fade in af else ("[1:a]", "[a]")
+        bed = bed.rstrip(",")
+        lines = "".join(f"[{n + i}:a]aformat=channel_layouts=mono,adelay={int(at * 1000)}:all=1,apad[v{i}];"
+                        for i, (_, at, _) in enumerate(voices))
+        marks = "".join(f"[v{i}]" for i in range(len(voices)))
+        af = (f"{bed}{',' if not bed.endswith(']') else ''}volume='if({talk},{config.RAW_DUCK},1)':eval=frame[bed];{lines}"
+              f"[bed]{marks}amix=inputs={len(voices) + 1}:duration=first:normalize=0,{fade}{tail}")
+        inputs += [x for p, _, _ in voices for x in ("-i", p)]
     fmt = "short"
     run_ffmpeg(inputs + [
         "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
@@ -254,15 +301,22 @@ def build(long_script: dict, out: Path) -> dict | None:
     if all(frames):
         cards = caption_frames(frames, long_script.get("title", ""), story, year, kind["captions"],
                                kind.get("words", 12))
+    said = ("", "")
+    if cards and config.RAW_VOICE:
+        try:
+            said = spoken_lines(long_script, cards, style["format"] == "guess")
+        except Exception as exc:
+            log.warning("Spoken lines skipped: %s", str(exc)[:150])
     if cards:  # new text, so it is fact-checked like every script
         try:
             seen = verify({"title": long_script.get("title", ""), "year": year,
                            "wikipedia_topics": long_script.get("wikipedia_topics"),
-                           "narration_segments": [{"text": c} for c in cards]}, "short")
-            cards = [g["text"] for g in seen["narration_segments"]]
+                           "narration_segments": [{"text": c} for c in [*cards, *said]]}, "short")
+            checked = [g["text"] for g in seen["narration_segments"]]
+            cards, said = checked[:len(cards)], tuple(checked[len(cards):len(cards) + 2])
         except (ValueError, RuntimeError) as exc:
             log.warning("Shot captions failed the fact check (%s); using the script's checked captions", exc)
-            cards = None
+            cards, said = None, ("", "")
     if not cards:  # fallback: the script's cards, from shot 2 on (the header opens)
         style["format"], kind = "explained", formats.RAW_FORMATS["explained"]   # they simply explain
         cards = [""] + [c for c in long_script.get("raw_cards", []) if c]
@@ -276,12 +330,22 @@ def build(long_script: dict, out: Path) -> dict | None:
     if closing.get("text"):
         closing_start = times[-1][0]
         cards[-1] = ""  # the closing question owns the last shot
+    voices: list[tuple[Path, float, float]] = []
+    voice = (long_script.get("style") or {}).get("voice", "")
+    # the opening line belongs to shot 1, the closing fact to the last shot that has a caption
+    last = len(cards) - (2 if closing_start is not None else 1)
+    for text, i in zip(said, (0, last)):
+        got = record(text, f"raw_voice_{i}", voice, durs[i] - 0.4) if text and (i or not voices) else None
+        if got:
+            at = times[i][0] - (0.1 if i == 0 else 0)
+            voices.append((got[0], at, got[1]))
+            cards[i] = text
     if kind["number"]:
-        filled = [i for i, c in enumerate(cards) if c]
+        filled = [i for i, c in enumerate(cards) if c and c not in said]
         for n, i in enumerate(filled, 1):
             cards[i] = f"{n}. {cards[i]}"
     old = before_film(long_script)        # the film is younger than the story: never date it to the story's year
-    stamp = "OLD FILM, OLDER STORY" if old else kind["stamp"].format(year=year or "THE 1900s", n=sum(1 for c in cards if c))
+    stamp = "OLD FILM, OLDER STORY" if old else kind["stamp"].format(year=year or "THE 1900s", n=sum(1 for c in cards if c and c not in said))
     hook = long_script.get("raw_hook") or long_script.get("screen_hook") or long_script.get("title", "")
     config.RAW_CAPTIONS_FILE.write_text(
         build_ass(spec, total, hook, cards, year, times, closing, closing_start, stamp,
@@ -293,7 +357,8 @@ def build(long_script: dict, out: Path) -> dict | None:
                             config.TEMP_DIR / "raw_music.m4a", style["mood"])
         except Exception as exc:
             log.warning("Music skipped: %s", exc)
-    mux(joined, total, out, music, spec["look"]["grade"])
+    mux(joined, total, out, music, spec["look"]["grade"], voices)
+    log.info("Raw Short: %d spoken line(s)", len(voices))
     check_streams(out, total)
     log.info("Raw Short rendered: %.1fs from %d clips -> %s", total, len(clips), out)
     return {
@@ -312,7 +377,7 @@ def build(long_script: dict, out: Path) -> dict | None:
         "description": (("Old archival film of the places, things and crafts behind a story from "
                          f"{long_script.get('year')}, edited by " if old else
                          "Real archival film, edited by ")
-                        + f"{config.CHANNEL_NAME}: no voice-over, with a caption on every shot and "
+                        + f"{config.CHANNEL_NAME}: a short narration, a caption with a fact on every shot and "
                         "an original music score. "
                         + str(long_script.get("description", "")).split("\n")[0]
                         + ("\n\nWhat you're seeing:\n" + "\n".join(f"\u2022 {c}" for c in cards if c)

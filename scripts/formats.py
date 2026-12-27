@@ -265,7 +265,7 @@ LOOKS: dict[str, dict] = {
 }
 
 # ---------------------------------------------------------------------------
-# How the real-footage Short (no voice-over) can be cut
+# How the real-footage Short (captions, music and two spoken lines) can be cut
 # ---------------------------------------------------------------------------
 RAW_FORMATS: dict[str, dict] = {
     "explained": {
@@ -279,9 +279,9 @@ RAW_FORMATS: dict[str, dict] = {
                     "the answer; shot 4 reveals plainly what it is; the later shots add why it mattered.",
     },
     "slow": {
-        "words": 8, "shots": 5, "seconds": 6.6, "stamp": "FROM THE ARCHIVES", "number": False,
-        "captions": "Very few words, 4 to 8 per shot, quiet and tender, like a note under a photograph. Point at one "
-                    "small human detail that is really visible.",
+        "words": 10, "shots": 5, "seconds": 6.6, "stamp": "FROM THE ARCHIVES", "number": False,
+        "captions": "Very few words, 4 to 10 per shot, quiet and tender, like a note under a photograph: one small true "
+                    "fact each, tied to a detail that is really visible.",
     },
     "numbered": {
         "shots": 6, "seconds": 5.2, "stamp": "{n} MOMENTS ON FILM", "number": True,
@@ -291,7 +291,7 @@ RAW_FORMATS: dict[str, dict] = {
     "diary": {
         "shots": 6, "seconds": 5.8, "stamp": "A DAY ON FILM", "number": False,
         "captions": "Write in the present tense as if walking through the scene: what is happening right now, what is "
-                    "heard or felt nearby, what people there do not know yet.",
+                    "heard or felt nearby, what people there do not know yet. Put a date, a number or a name in each.",
     },
 }
 

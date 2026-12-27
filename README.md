@@ -6,7 +6,7 @@ A zero-cost pipeline that writes, narrates, assembles and uploads 20th-century a
 
 1. One **Short** (1080x1920) that sparks curiosity. The theme rotates by day: Voices & Everyday Life → Lost Nature & Missions → "Wait, That Was Real?".
 2. One **long-form video** (1920x1080, 8–10 minutes) that tells the **full story** behind that Short in 4–6 chapters, with YouTube chapter timestamps in the description.
-3. One **real-footage Short** with no voice-over, edited into a new piece so it is not "reused content": the story's most important film moments (Gemini vision ranks frames from the whole video; each cut starts just before its key moment, the strongest one opens and freezes for a beat), slow push-in / pull-out moves on every shot, a caption on every shot that explains what you see with context from the story (Gemini vision looks at each shot), the closing question as an end card, and an **original music score composed in code for each video** (`scripts/music.py`, so no licences and no Content ID claims) under the projector sound. It reuses the long video's footage, so it needs no extra downloads. Set `RAW_SHORT=false` to turn it off, `RAW_MUSIC=false` for projector sound only.
+3. One **real-footage Short** with a caption that teaches a fact on every shot and two short spoken lines (a hook and a closing fact), edited into a new piece so it is not "reused content": the story's most important film moments (Gemini vision ranks frames from the whole video; each cut starts just before its key moment, the strongest one opens and freezes for a beat), slow push-in / pull-out moves on every shot, a caption on every shot that explains what you see with context from the story (Gemini vision looks at each shot), the closing question as an end card, and an **original music score composed in code for each video** (`scripts/music.py`, so no licences and no Content ID claims) under the projector sound. It reuses the long video's footage, so it needs no extra downloads. Set `RAW_SHORT=false` to turn it off, `RAW_MUSIC=false` for projector sound only.
 
 **No two videos are built the same** ([scripts/formats.py](scripts/formats.py)): the writer looks at the content and picks the story format that suits it, from the ones not used in the last `FORMAT_REST` videos.
 
@@ -223,7 +223,7 @@ Everything is in `config.py`. These environment variables override the most comm
 | `PUBLISH_SCHEDULE` | `peak` | daily batch: `peak` slots, hours between videos, or `0` |
 | `DAILY_PLAN` | `focused` | daily batch: `focused` (1 Short + full-story long) or `variety` (3 Shorts + 1 long) |
 | `THUMB_FOCUS_CIRCLE` | `true` | red circle (and arrow) on the thumbnail's intriguing object |
-| `RAW_SHORT` | `true` | daily real-footage Short (no voice-over; captions + original music) after the long video |
+| `RAW_SHORT` | `true` | daily real-footage Short (fact captions, original music, two spoken lines) after the long video |
 | `RAW_MUSIC` | `true` | original music score in the real-footage Short |
 | `NARRATION_MUSIC` | `true` | the same kind of original score, very soft, under the narration |
 | `FACT_CHECK` / `FACT_CHECK_REQUIRED` | `true` / `true` | fact-check every script; refuse to publish if the check can't run |
