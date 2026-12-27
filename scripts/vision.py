@@ -215,6 +215,7 @@ def caption_frames(paths: list[Path], title: str, story: str, year: str = "", ho
         f"{max(4, most - 6)}-{most} words, never more.\n"
         f"HOW: {how or 'Say what the viewer is looking at and add context from the story.'}\n"
         "Never exaggerate, and do not start two captions the same way. Only describe what is really visible; never claim the frame "
+        "is something from the story when it is only similar (a rocket is not a cannon): then just say what it is. Never claim it "
         "shows a specific named person or event unless the story makes it clear. Shot 1 sets the "
         "scene. Plain words, no hashtags, no emojis, no quotes.\n"
         f"Return exactly {len(paths)} lines: '<shot number>: <caption>'."

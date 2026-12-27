@@ -269,27 +269,27 @@ LOOKS: dict[str, dict] = {
 # ---------------------------------------------------------------------------
 RAW_FORMATS: dict[str, dict] = {
     "explained": {
-        "shots": 7, "seconds": 5.5, "stamp": "REAL FOOTAGE \u00b7 {year}", "number": False,
+        "shots": 7, "seconds": 5.5, "stamp": "REAL ARCHIVAL FILM", "number": False,
         "captions": "Say what the viewer is looking at and add context from the story (who, where, why it mattered, "
                     "a number or a consequence).",
     },
     "guess": {
-        "shots": 6, "seconds": 5.5, "stamp": "CAN YOU GUESS? \u00b7 {year}", "number": False,
+        "shots": 6, "seconds": 5.5, "stamp": "CAN YOU GUESS?", "number": False,
         "captions": "Make it a guessing game: shots 1 to 3 point at something visible and give a clue without naming "
                     "the answer; shot 4 reveals plainly what it is; the later shots add why it mattered.",
     },
     "slow": {
-        "words": 8, "shots": 5, "seconds": 6.6, "stamp": "{year}, AS IT WAS", "number": False,
+        "words": 8, "shots": 5, "seconds": 6.6, "stamp": "FROM THE ARCHIVES", "number": False,
         "captions": "Very few words, 4 to 8 per shot, quiet and tender, like a note under a photograph. Point at one "
                     "small human detail that is really visible.",
     },
     "numbered": {
-        "shots": 6, "seconds": 5.2, "stamp": "{n} MOMENTS \u00b7 {year}", "number": True,
+        "shots": 6, "seconds": 5.2, "stamp": "{n} MOMENTS ON FILM", "number": True,
         "captions": "Each shot is one of the moments of a list: name the detail worth noticing, then what it tells us "
                     "about that time.",
     },
     "diary": {
-        "shots": 6, "seconds": 5.8, "stamp": "{year} \u00b7 A DAY ON FILM", "number": False,
+        "shots": 6, "seconds": 5.8, "stamp": "A DAY ON FILM", "number": False,
         "captions": "Write in the present tense as if walking through the scene: what is happening right now, what is "
                     "heard or felt nearby, what people there do not know yet.",
     },

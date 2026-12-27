@@ -59,6 +59,9 @@ def find_films(script: dict, fmt: str, f: "fa.Fetcher") -> list["fa.Candidate"]:
         for c in cands:
             hits[c.source_url] += 1
             films.setdefault(c.source_url, c)
+    for u in script.get("true_films") or []:        # judged to show the subject itself: always looked through
+        if u in films:
+            hits[u] += 1000
     story = [films[u] for u, _ in hits.most_common(config.SCOUT_FILMS[fmt])]
     for c in story:
         c.extra["topic"] = True

@@ -605,10 +605,10 @@ def era_years(script: dict) -> tuple[int, int]:
     return (1895, 1922) if y < 1920 else (max(1910, y - 6), min(1999, y + 6))
 
 
-def story_films(script: dict) -> int:
-    """How many licensed films really are about this story (a quick check before the voice is
+def story_films(script: dict, most: int = 40) -> dict[str, str]:
+    """{url: title and description} of licensed films that may be about this story (before the voice is
     recorded; titles or descriptions must share two words with the story's search phrases)."""
-    names = set()
+    names: dict[str, str] = {}
     for q in list(dict.fromkeys(script.get("search_queries", []) + [s.get("visual", "") for s in
                                 script.get("narration_segments", [])]))[:14]:
         if not q:
@@ -620,10 +620,28 @@ def story_films(script: dict) -> int:
                 continue
             for c in hits:
                 if relevant(q, c.extra.get("text") or c.title, need=2):
-                    names.add(c.source_url)
-        if len(names) >= config.MIN_STORY_FILMS:
+                    names.setdefault(c.source_url, f"{c.title} - {str(c.extra.get('text') or '')[:260]}")
+        if len(names) >= most:
             break
-    return len(names)
+    return names
+
+
+def true_films(script: dict, films: dict[str, str]) -> list[str] | None:
+    """Urls of the films that really show the story's own subject; None when Gemini cannot say."""
+    from scripts.storyboard import _call, _ints
+
+    urls = list(films)
+    if not urls:
+        return []
+    told = " ".join(s.get("text", "") for s in script.get("narration_segments", []))[:2500]
+    d = _call([
+        f'We make a history video: "{script.get("title", "")}". Narration: {told}\n\nThese archive films were found '
+        "(title - description):\n" + "\n".join(f"{i}: {films[u]}" for i, u in enumerate(urls))
+        + "\n\nWhich of them surely SHOW the story's own main subject: that very event, person, machine, place, film, "
+        "animal or kind of work, from the right period? A film that only shares a word or a mood does not count "
+        "(a rocket launch is not a 1902 movie about the Moon; a street of the same years is not the story). Be strict.\n"
+        'Return ONLY JSON: {"films": [int, ...]}'], "films", cheap_first=True)
+    return None if d is None else [urls[n] for n in dict.fromkeys(_ints(d["films"], len(urls)))]
 
 
 def _fallback_card(script: dict) -> dict:

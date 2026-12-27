@@ -586,9 +586,12 @@ def validate(script: dict, fmt: str) -> dict:
         by = re.sub(r"[<>{}\\]", "", str(ct.get("by") or "")).strip()[:60]
         if kind == "quote" and not by:  # an unattributed "quote" is not allowed
             kind = "idea"
+        said = re.sub(r"[<>{}\\]", "", re.sub(r"\s+", " ", str(ct["text"]))).strip()
+        if len(said) > 200:                    # never cut in the middle of a sentence
+            said = said[:200].rpartition(". ")[0]
+            said = said + "." if said else ""
         ct = {"type": kind if kind in ("question", "idea", "quote") else "idea",
-              "text": re.sub(r"[<>{}\\]", "", re.sub(r"\s+", " ", str(ct["text"]))).strip()[:220],
-              "by": by if kind == "quote" else ""}
+              "text": said, "by": by if kind == "quote" else ""} if said else {}
     script["closing_thought"] = ct
     clean = lambda v, n: re.sub(r"[<>{}\\]", "", re.sub(r"\s+", " ", str(v or ""))).strip()[:n]
     script["raw_title"] = clean(script.get("raw_title"), 95)
@@ -609,7 +612,8 @@ def checked(script: dict, fmt: str) -> dict:
 
     script = verify(script, fmt)
     if script.get("fact_check", {}).get("verdict") == "fixed":
-        keep = {k: script[k] for k in ("theme", "source_topics", "fact_check", "bank", "story_format", "style", "content")
+        keep = {k: script[k] for k in ("theme", "source_topics", "fact_check", "bank", "story_format", "style", "content",
+                                       "true_films")
                 if k in script}
         script = validate(script, fmt)
         script.update(keep)
@@ -694,12 +698,16 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
             dup = None if stories else is_duplicate(script, history)
             if dup:
                 raise ValueError(f"duplicate: {dup}")
+            from scripts.fetch_archive import story_films, true_films
+            films = story_films(script)
+            good = true_films(script, films)
+            log.info("Films found: %d, really about it: %s", len(films), "?" if good is None else len(good))
             if fmt == "short" and i < attempts and not tested:  # viewers come for real film, not photos
-                from scripts.fetch_archive import story_films
-                if story_films(script) < config.MIN_STORY_FILMS:
+                if len(films) < config.MIN_STORY_FILMS or (good is not None and len(good) < config.MIN_TRUE_FILMS):
                     raise ValueError("there is no public-domain FILM about that story, only photos; choose one "
                                      "that was surely filmed")
             script["content"] = formats.content_kind(history, stories)
+            script["true_films"] = good or []
             script = checked(formats.assign(script, fmt, history, _formats_of(stories)), fmt)
             write_json(config.SCRIPT_FILE, script)
             SESSION_VIDEOS.append({"title": script["title"], "topic_key": script["topic_key"], "format": fmt,

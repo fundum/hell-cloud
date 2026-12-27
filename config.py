@@ -316,6 +316,7 @@ SHORT_FILM_HEIGHT = 0.42           # Shorts: the film fills at least this share 
 # ideas fail the checks, so a day is never lost.
 STORY_BANK_FILE = ASSETS_DIR / "story_bank.json"
 STORY_BANK_FROM_ATTEMPT = 3
+MIN_TRUE_FILMS = 3                 # films that, judged by title and description, really show the story's own subject
 # Scout (scripts/scout.py): look through whole films by their preview frames, download only the
 # chosen seconds. SCOUT=false goes back to fetching clips segment by segment.
 SCOUT = os.getenv("SCOUT", "true").lower() == "true"

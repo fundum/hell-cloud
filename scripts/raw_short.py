@@ -311,7 +311,7 @@ def build(long_script: dict, out: Path) -> dict | None:
         "closing_thought": long_script.get("closing_thought") or {},
         "description": (("Old archival film of the places, things and crafts behind a story from "
                          f"{long_script.get('year')}, edited by " if old else
-                         f"Real archival film from {long_script.get('year') or 'the 1900s'}, edited by ")
+                         "Real archival film, edited by ")
                         + f"{config.CHANNEL_NAME}: no voice-over, with a caption on every shot and "
                         "an original music score. "
                         + str(long_script.get("description", "")).split("\n")[0]
