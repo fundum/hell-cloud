@@ -220,7 +220,7 @@ def choose(scout: Scout, script: dict, plan: list[dict], fmt: str, again) -> dic
                 ns = m["shots"].get(k, [])
                 if opening and i == 0 and p is group[0]:
                     ns = m["opening"] + [n for n in ns if n not in m["opening"]]
-                ns = [n for n in ns if n not in used][:p["film"]]
+                ns = [n for n in ns if n not in used and scout.suits(n, k)][:p["film"]]
                 if ns or k not in chosen:
                     chosen[k] = ns
                 used.update(chosen[k])
@@ -296,7 +296,7 @@ def film_plan(script: dict, fmt: str, slots: list[float], f: "fa.Fetcher") -> li
             k = p["index"]
             while len(chosen[k]) < p["shots"]:
                 near = {scout.shots[n][0] for n in chosen[k]}
-                free = [n for n in allowed if n not in used and failed[scout.shots[n][0]] < 3]
+                free = [n for n in allowed if n not in used and failed[scout.shots[n][0]] < 3 and scout.suits(n, k)]
                 if not free:
                     break
                 n = min(free, key=lambda n: (scout.shots[n][0] not in near, not scout.assets[scout.shots[n][0]]["topic"],
@@ -317,7 +317,8 @@ def film_plan(script: dict, fmt: str, slots: list[float], f: "fa.Fetcher") -> li
     for i, p in enumerate(plan):
         k, turn = p["index"], 0
         while len(chosen[k]) < p["shots"]:   # last resort: a shot from far away in the video
-            chosen[k].append(pool[(i * 7 + len(pool) // 2 + turn) % len(pool)])
+            fair = [n for n in pool if scout.suits(n, k)] or pool
+            chosen[k].append(fair[(i * 7 + len(fair) // 2 + turn) % len(fair)])
             turn += 1
         p["assets"] = [got[n][0] for n in chosen[k]]
         p["starts"] = [got[n][1] for n in chosen[k]]

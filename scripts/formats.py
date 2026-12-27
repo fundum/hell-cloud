@@ -176,7 +176,7 @@ LOOKS: dict[str, dict] = {
         "caption_font": {"short": "Special Elite", "long": "Special Elite"}, "caption_size": 1.06,
         "colors": ["#FFB73D", "#9BE3D3", "#FF9A76", "#F6E27A"], "accent": "#FFB73D",
         "grade": "eq=saturation=0.72:contrast=1.1:gamma=0.95,vignette=PI/4.4,noise=alls=6:allf=t",
-        "transitions": ["fadeblack", "fade", "dissolve"], "backdrop": "#14110F", "overscan": 1.45, "chapter": "card",
+        "transitions": ["fadeblack", "fade"], "backdrop": "#14110F", "overscan": 1.45, "chapter": "card",
     },
     "atomic": {
         "header_font": "Alfa Slab One", "header_file": "AlfaSlabOne-Regular.ttf", "header_size": 0.88,
@@ -200,7 +200,7 @@ LOOKS: dict[str, dict] = {
         "caption_font": {"short": "Montserrat ExtraBold Italic", "long": "Abril Fatface"}, "caption_size": 0.98,
         "colors": ["#F2C46D", "#F3A6A0", "#A9D6E5", "#D9E8A8"], "accent": "#E8B75A",
         "grade": "eq=saturation=0.88:contrast=1.02:gamma=1.03,vignette=PI/5.2,noise=alls=3:allf=t",
-        "transitions": ["dissolve", "fade"], "backdrop": "#2B2622", "overscan": 1.3, "chapter": "card",
+        "transitions": ["fade"], "backdrop": "#2B2622", "overscan": 1.3, "chapter": "card",
     },
     "scrapbook": {
         "header_font": "Special Elite", "header_file": "SpecialElite-Regular.ttf", "header_size": 1.0,
@@ -228,7 +228,7 @@ RAW_FORMATS: dict[str, dict] = {
                     "the answer; shot 4 reveals plainly what it is; the later shots add why it mattered.",
     },
     "slow": {
-        "shots": 5, "seconds": 6.6, "stamp": "{year}, AS IT WAS", "number": False,
+        "words": 8, "shots": 5, "seconds": 6.6, "stamp": "{year}, AS IT WAS", "number": False,
         "captions": "Very few words, 4 to 8 per shot, quiet and tender, like a note under a photograph. Point at one "
                     "small human detail that is really visible.",
     },

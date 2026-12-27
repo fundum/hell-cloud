@@ -194,7 +194,8 @@ def rank_frames(paths: list[Path], title: str, story: str, n: int) -> list[int] 
     return None
 
 
-def caption_frames(paths: list[Path], title: str, story: str, year: str = "", how: str = "") -> list[str] | None:
+def caption_frames(paths: list[Path], title: str, story: str, year: str = "", how: str = "",
+                   most: int = 12) -> list[str] | None:
     """One short on-screen caption per frame (in order) for a narration-free Short: says what
     the viewer is seeing and adds a fact or bit of context from the story, so every shot is
     explained. None when Gemini is unavailable (the script's raw_cards are the fallback)."""
@@ -210,7 +211,8 @@ def caption_frames(paths: list[Path], title: str, story: str, year: str = "", ho
     parts: list = [
         f'Story: "{title}" ({year}). {story[:1500]}\n'
         f"These {len(paths)} frames are the shots of a narration-free Short of archival film, in "
-        "playing order. Write ONE on-screen caption per shot, 6-12 words unless told otherwise.\n"
+        "playing order. Write ONE on-screen caption per shot, "
+        f"{max(4, most - 6)}-{most} words, never more.\n"
         f"HOW: {how or 'Say what the viewer is looking at and add context from the story.'}\n"
         "Never exaggerate, and do not start two captions the same way. Only describe what is really visible; never claim the frame "
         "shows a specific named person or event unless the story makes it clear. Shot 1 sets the "
@@ -237,7 +239,7 @@ def caption_frames(paths: list[Path], title: str, story: str, year: str = "", ho
                 m = re.match(r"\s*(?:shot\s*)?(\d+)\s*[:.)-]\s*(.+)", line, re.I)
                 if m:
                     text = re.sub(r"[\"*#]", "", m.group(2)).strip()
-                    if 2 <= len(text.split()) <= 16:
+                    if 2 <= len(text.split()) <= most + 2:
                         caps[int(m.group(1))] = text
             out = [caps.get(i, "") for i in range(1, len(paths) + 1)]
             if sum(1 for c in out if c) >= max(2, len(paths) - 1):

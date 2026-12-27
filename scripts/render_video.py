@@ -295,10 +295,13 @@ def _thumb_candidates(manifest: dict, limit_assets: int = 6) -> list[Path]:
             out.append(src)
             continue
         dur = probe_duration(src) or 8
+        w, h = probe_size(src)
+        area = picture_area(src, 0, dur, w, h) if w and h else (0, 0, 0, 0)    # no black bars in thumbnails
+        crop = ["-vf", "crop={}:{}:{}:{}".format(*area)] if area != (w, h, 0, 0) else []
         for k, frac in enumerate((0.2, 0.45, 0.7)):
             frame = config.CLIPS_DIR / f"thumbcand_{n}_{k}.png"   # lossless: upscaled later
             try:
-                run_ffmpeg(["-ss", f"{dur * frac:.2f}", "-i", src, "-frames:v", "1", frame])
+                run_ffmpeg(["-ss", f"{dur * frac:.2f}", "-i", src, *crop, "-frames:v", "1", frame])
                 out.append(frame)
             except RuntimeError:
                 pass

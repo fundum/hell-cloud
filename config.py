@@ -301,7 +301,7 @@ SCOUT = os.getenv("SCOUT", "true").lower() == "true"
 SCOUT_QUERIES = 26                 # search phrases used to find films
 SCOUT_FILMS = {"short": 14, "long": 24}       # films about the story to look through
 SCOUT_ERA_FILMS = {"short": 5, "long": 9}     # plus everyday film of the same years
-SCOUT_LOOKS = {"short": 13, "long": 11}       # preview frames per film
+SCOUT_LOOKS = {"short": 16, "long": 18}       # preview frames per film
 SCOUT_GRABS = 6                    # frames per film from sources without previews (NASA, Wikimedia)
 SCOUT_BATCH = 30                   # previews Gemini describes per request
 SCOUT_PARTS = 7                    # narration parts matched per request

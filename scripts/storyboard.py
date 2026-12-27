@@ -140,11 +140,12 @@ def _describe(frames: dict[int, Path], script: dict, size: int = 0) -> dict[int,
             '"see": 6-14 plain words: who or what, doing what, where (say "highway", "car interior", "crowd", '
             '"kitchen", "office" and so on).\n'
             '"era": the decade it looks like, e.g. "1950s".\n'
+            '"one": true if one single person is the main subject (a portrait, a speaker, somebody at work), else false.\n'
             '"score": 1-10, how clear and eye-catching it is for a viewer.\n'
             '"flag": "" or one of: "text" (title card, credits, mostly words), "unclear" (blurred, too dark, '
             'empty), "unsafe" (real accident wreckage, dead or injured people, bodies, blood, executions, '
             "medical procedures, cruelty, nudity).\n"
-            'Return ONLY JSON: {"stills": [{"n": int, "see": str, "era": str, "score": int, "flag": str}]}']
+            'Return ONLY JSON: {"stills": [{"n": int, "see": str, "era": str, "one": bool, "score": int, "flag": str}]}']
         for i in batch:
             parts += [f"{i}:", types.Part.from_bytes(data=frames[i].read_bytes(), mime_type="image/jpeg")]
         out = {}
@@ -152,6 +153,7 @@ def _describe(frames: dict[int, Path], script: dict, size: int = 0) -> dict[int,
             n = _ints(s.get("n"), max(batch) + 1) if isinstance(s, dict) else []
             if n and n[0] in batch and str(s.get("see", "")).strip():
                 out[n[0]] = {"see": str(s["see"])[:140], "era": str(s.get("era", ""))[:12],
+                             "one": s.get("one") is True or str(s.get("one")).lower() == "true",
                              "score": (_ints(s.get("score"), 11) or [5])[0], "flag": str(s.get("flag") or "").lower()}
         return out
 
@@ -177,6 +179,8 @@ def _match(script: dict, plan: list[dict], menu: dict[int, str], opening: bool) 
         "- Show what is being SAID: the subject itself first, then the same kind of place, object or action from "
         "the same years. Roads and cars for driving, homes for family life, crowds for a show.\n"
         "- Match the FEELING too: warm or hopeful words never get crashes, wreckage, fire, illness or grief.\n"
+        "- When the words name a real person, never show an unknown man or woman alone: viewers would think it "
+        "is that person. Show the work, the place or the object instead.\n"
         "- Never use a scene that would puzzle a viewer hearing those words. Use each moment once at most, and "
         "prefer a high score.\n"
         '- "fit": 0-10, how well that part\'s shots show its words (10 = exactly, 5 = only the mood, 0 = unrelated). '
@@ -207,6 +211,34 @@ def _match(script: dict, plan: list[dict], menu: dict[int, str], opening: bool) 
     log.info("Storyboard by %s from %d moments: fit %.1f/10 on average, %d part(s) want better film",
              data["model"], len(menu), sum(fits) / max(1, len(fits)), len(out["weak"]))
     return out
+
+
+# capitalised words that are places, companies and calendar words rather than people
+_NOT_NAMES = set("""The A An And But In On At It Its He She They His Her We You This That There Then When Where What Not No
+Nobody Nothing Maybe Still So For From By With Of To As If Or General Motors Ford Company New York City World Worlds Fair
+United States America American North South East West Los Angeles San Francisco January February March April May June July
+August September October November December Monday Tuesday Wednesday Thursday Friday Saturday Sunday Street Avenue Hotel
+University Museum Center Two One Three Back Subscribe Tell""".split())
+
+
+def people_named(script: dict) -> set[str]:
+    """Surnames of the people the narration names, e.g. {"Earl", "Geddes"}. A place or product may slip
+    in; that only means no portrait is shown there."""
+    names = set()
+    for seg in script.get("narration_segments", []):
+        for run in re.findall(r"[A-Z][a-z]+(?: [A-Z][a-z]+)+", seg.get("text", "")):
+            words = run.split()
+            while words and words[0] in _NOT_NAMES:
+                words.pop(0)
+            if len(words) >= 2 and words[-1] not in _NOT_NAMES:
+                names.add(words[-1])
+    return names
+
+
+def wrong_face(text: str, names: set[str], note: dict, title: str) -> bool:
+    """True when a picture of one person would be taken for somebody the words name."""
+    said = {n for n in names if re.search(rf"\b{n}\b", text)}
+    return bool(said and note.get("one") and not any(n.lower() in title.lower() for n in said))
 
 
 def _film(rec: dict) -> str:
@@ -251,6 +283,7 @@ class Reel:
         self.twins: set[int] = set()                  # the same scene as an earlier moment
         self.unsafe: set[int] = set()
         self._looks: dict[str, list] = {}
+        self.names = people_named(script)
 
     def add(self, ids: list[str]) -> None:
         new: dict[int, Path] = {}
@@ -287,6 +320,12 @@ class Reel:
     def usable(self) -> list[int]:
         return [n for n in range(len(self.shots)) if n not in self.unsafe and n not in self.twins
                 and (not self.notes or (n in self.notes and self.notes[n]["flag"] not in ("text", "unclear")))]
+
+    def suits(self, n: int, part: int) -> bool:
+        """False when this moment shows a stranger while the part names a real person."""
+        text = self.script["narration_segments"][part].get("text", "")
+        return not wrong_face(text, self.names, self.notes.get(n, {}),
+                              str(self.assets[self.shots[n][0]].get("title") or ""))
 
     def spare(self) -> list[int]:
         """Only when nothing better is left. Text and unsafe footage never come back."""
@@ -341,7 +380,7 @@ def arrange(plan: list[dict], assets: dict, script: dict, fmt: str, more=None) -
     used: set[int] = set()
     for p in plan:                            # each moment once, no more than the part needs
         k = p["index"]
-        chosen[k] = [n for n in chosen.get(k, []) if n in allowed and n not in used][:p["film"]]
+        chosen[k] = [n for n in chosen.get(k, []) if n in allowed and n not in used and reel.suits(n, k)][:p["film"]]
         used |= set(chosen[k])
     for i, p in enumerate(plan):              # fill what is missing: this part's own clips, then the rest
         own, k = set(p["assets"]), p["index"]
@@ -356,7 +395,7 @@ def arrange(plan: list[dict], assets: dict, script: dict, fmt: str, more=None) -
             def rank(n: int) -> tuple:
                 a = reel.shots[n][0]
                 return a == last, a not in own, not assets[a].get("topic"), -reel.notes.get(n, {}).get("score", 0), n
-            n = min(free, key=rank)
+            n = min([n for n in free if reel.suits(n, k)] or free, key=rank)
             used.add(n)
             chosen[k].append(n)
         stills = [a for a in p["assets"] if assets[a]["kind"] != "video"]

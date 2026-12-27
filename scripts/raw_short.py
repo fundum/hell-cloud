@@ -110,7 +110,7 @@ def build_ass(spec: dict, total: float, hook: str, cards: list[str], year: str,
               card_times: list[tuple[float, float]], closing: dict | None = None,
               closing_start: float | None = None, stamp: str = "", seed: str = "") -> str:
     from scripts.generate_voice import (_ass_escape, _ass_time, closing_events, end_line_events,
-                                        header_events)
+                                        header_events, _wrap)
 
     W, H = spec["width"], spec["height"]
     fs = spec["caption_font_size"]
@@ -147,9 +147,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for i, (text, (t0, t1)) in enumerate(zip(cards, card_times)):
         if not text:
             continue
+        size = int(fs * 0.78)                       # at most three lines, so the film stays visible
+        room = W - sum(spec["caption_margin_lr"])
+        while size > fs * 0.5 and len(_wrap(text.upper(), config.ASSETS_DIR / "fonts" / look["header_file"], size, room)) > 3:
+            size = int(size * 0.94)
         color = formats._c(look["colors"][i % len(look["colors"])])
         lines.append(f"Dialogue: 2,{_ass_time(t0)},{_ass_time(t1)},Card,,0,0,0,,"
-                     f"{{\\fad(250,250)\\c{color}}}{_ass_escape(text.upper())}")
+                     f"{{\\fad(250,250)\\fs{size}\\c{color}}}{_ass_escape(text.upper())}")
     return head + "\n".join(lines) + "\n"
 
 
@@ -247,7 +251,8 @@ def build(long_script: dict, out: Path) -> dict | None:
     story += " " + " ".join(g.get("text", "") for g in long_script.get("narration_segments", []))
     cards = None
     if all(frames):
-        cards = caption_frames(frames, long_script.get("title", ""), story, year, kind["captions"])
+        cards = caption_frames(frames, long_script.get("title", ""), story, year, kind["captions"],
+                               kind.get("words", 12))
     if cards:  # new text, so it is fact-checked like every script
         try:
             seen = verify({"title": long_script.get("title", ""), "year": year,
