@@ -134,7 +134,8 @@
       },
       "video_id": "o0ys8OS43ZI",
       "dry_run": false,
-      "comment": "💬 When the road finally gives you your hands back, who will you turn to? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s"
+      "comment": "💬 When the road finally gives you your hands back, who will you turn to? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s",
+      "commented": true
     },
     {
       "date": "2026-12-27",
@@ -154,6 +155,62 @@
       "dry_run": false,
       "comment": "▶ FULL VIDEO: “1956: The Self-Driving Family Car That Couldn't Drive Itself”\nhttps://youtu.be/o0ys8OS43ZI\n(also on our channel page)\n\n💬 When the road finally gives you your hands back, who will you turn to? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s",
       "commented": true
+    },
+    {
+      "date": "2026-12-27",
+      "title": "1902: The First Science Fiction Film Ever Shot",
+      "topic_key": "a-trip-to-the-moon-1902",
+      "year": "1902",
+      "theme": "open_archive",
+      "format": "short",
+      "style": {
+        "kind": "short",
+        "format": "fact_file",
+        "look": "bulletin",
+        "voice": "en-US-EmmaMultilingualNeural",
+        "mood": "curious",
+        "content": "facts"
+      },
+      "video_id": "yHvImFi12lc",
+      "dry_run": false,
+      "comment": "▶ FULL VIDEO: “1902: The Lost Hand-Colored Film That Landed on the Moon”\nhttps://youtu.be/sCSyhc2yAL8\n(also on our channel page)\n\n💬 What worlds would you want to visit if you could build your own rocket out of canvas and paint? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s"
+    },
+    {
+      "date": "2026-12-27",
+      "title": "1902: The Lost Hand-Colored Film That Landed on the Moon",
+      "topic_key": "a-trip-to-the-moon-1902-full",
+      "year": "1902",
+      "theme": "open_archive",
+      "format": "long",
+      "style": {
+        "kind": "long",
+        "format": "life_of_a_thing",
+        "look": "scrapbook",
+        "voice": "en-US-EmmaMultilingualNeural",
+        "mood": "warm",
+        "content": "facts"
+      },
+      "video_id": "sCSyhc2yAL8",
+      "dry_run": false,
+      "comment": "“The artistic passion was too strong for him, and while he pondered a French composition or Latin verse, his pen mechanically sketched portraits or caricatures of his professors or classmates, if not some fantasy palace o” - Georges Méliès\n\nWhat does this make you feel? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s"
+    },
+    {
+      "date": "2026-12-27",
+      "title": "1902: Iconic Footage of the Rocket Landing in the Moon's Eye",
+      "topic_key": "a-trip-to-the-moon-1902-full-raw",
+      "year": "1902",
+      "theme": "open_archive",
+      "format": "short",
+      "style": {
+        "kind": "raw",
+        "format": "explained",
+        "look": "gallery",
+        "voice": "",
+        "mood": "warm"
+      },
+      "video_id": "n3hLSxv3d0A",
+      "dry_run": false,
+      "comment": "▶ FULL VIDEO: “1902: The Lost Hand-Colored Film That Landed on the Moon”\nhttps://youtu.be/sCSyhc2yAL8\n(also on our channel page)\n\n“The artistic passion was too strong for him, and while he pondered a French composition or Latin verse, his pen mechanically sketched portraits or caricatures of his professors or classmates, if not some fantasy palace o” - Georges Méliès\n\nWhat does this make you feel? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s"
     }
   ]
 }
