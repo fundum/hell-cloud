@@ -41,15 +41,15 @@ A photo is used where it is honest and better than film: a real person when the 
 
 **Channel comments:** each daily run posts the channel's own comment on the previous day's videos once they are public: on Shorts the full video's name and link first, then the closing question and a subscribe invite. (YouTube shows links in Shorts comments as plain text, which is why the name is there too.) The API can't pin comments: pin them in YouTube Studio.
 
-Each video goes public at a **peak viewing hour**. The long video goes first, so the Short's link to it works as soon as the Short is live:
+Each video goes public in **India's evening peak**, never at night. The long video goes first, so the Short's link to it works as soon as the Short is live:
 
 | Video | IST | US Eastern |
 |---|---|---|
-| Long video (full story) | 12:30 AM | 2:00 PM |
-| Short | 4:30 AM | 6:00 PM |
-| Raw-footage Short | 7:00 AM | 8:30 PM |
+| Long video (full story) | 7:00 PM | 8:30 AM |
+| Short | 8:00 PM | 9:30 AM |
+| Raw-footage Short | 9:00 PM | 10:30 AM |
 
-Both upload straight away and YouTube publishes each at its time, so nothing waits on GitHub. If a run is late and a slot has already passed, that video goes public immediately. Edit `PEAK_SLOTS_BY_PLAN` in `config.py` to change the times. To go back to 3 Shorts (one per theme) + 1 long video with 3 chapters, set `DAILY_PLAN=variety`.
+Both upload straight away and YouTube publishes each at its time, so nothing waits on GitHub. If a run is late and a slot has already passed, that video goes public immediately, or the next evening when it is already past 10 PM. Edit `PEAK_SLOTS_BY_PLAN` in `config.py` to change the times. To go back to 3 Shorts (one per theme) + 1 long video with 3 chapters, set `DAILY_PLAN=variety`.
 
 **How the channel tells YouTube "we take you back in time":**
 - Every long video opens with "This is Back to the 1900s. Let's go back to <year>." and ends with a question, idea or real quote to think about (also shown on screen), then "Tell us what you think in the comments, and come back to the 1900s with us tomorrow."

@@ -443,7 +443,10 @@ def run_daily(args: argparse.Namespace) -> int:
             if hours is None:
                 return None
             when = run_midnight + timedelta(hours=hours)
-            return when if when > now + timedelta(minutes=10) else None
+            if when > now + timedelta(minutes=10):
+                return when
+            late = now > run_midnight + timedelta(hours=config.PEAK_LAST_HOUR)
+            return when + timedelta(days=1) if late else None      # never public at night
         try:  # numeric gap in hours
             gap = timedelta(hours=float(schedule))
         except ValueError:
