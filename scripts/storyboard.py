@@ -221,18 +221,22 @@ August September October November December Monday Tuesday Wednesday Thursday Fri
 University Museum Center Two One Three Back Subscribe Tell""".split())
 
 
+def full_names(text: str) -> list[str]:
+    """People (and now and then a place) named in full, e.g. ["Harley Earl"]."""
+    out = []
+    for run in re.findall(r"[A-Z][a-z]+(?: [A-Z][a-z]+)+", text):
+        words = run.split()
+        while words and words[0] in _NOT_NAMES:
+            words.pop(0)
+        if len(words) >= 2 and words[-1] not in _NOT_NAMES:
+            out.append(" ".join(words))
+    return list(dict.fromkeys(out))
+
+
 def people_named(script: dict) -> set[str]:
     """Surnames of the people the narration names, e.g. {"Earl", "Geddes"}. A place or product may slip
     in; that only means no portrait is shown there."""
-    names = set()
-    for seg in script.get("narration_segments", []):
-        for run in re.findall(r"[A-Z][a-z]+(?: [A-Z][a-z]+)+", seg.get("text", "")):
-            words = run.split()
-            while words and words[0] in _NOT_NAMES:
-                words.pop(0)
-            if len(words) >= 2 and words[-1] not in _NOT_NAMES:
-                names.add(words[-1])
-    return names
+    return {n.split()[-1] for seg in script.get("narration_segments", []) for n in full_names(seg.get("text", ""))}
 
 
 def wrong_face(text: str, names: set[str], note: dict, title: str) -> bool:

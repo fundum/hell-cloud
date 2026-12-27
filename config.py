@@ -281,8 +281,9 @@ FILM_PARTS = (0.45, 0.70, 0.32, 0.58, 0.82)
 FILM_PART_MIN_SECONDS = 150        # only films at least this long are cut into parts
 # Next choice: real film of everyday life from the same years, matching what is being said.
 ERA_FILM_WORDS = ["street", "family", "city", "people", "work", "train", "home", "factory", "farm", "car"]
-# Photos: at most this share of a video's shots, and only when all of the above ran out.
-MAX_STILL_SHARE = {"short": 0.0, "long": 0.06}
+# Photos: at most this share of a video's shots. Film comes first; a photo is used for a real person
+# the narration names, and for parts no film fits.
+MAX_STILL_SHARE = {"short": 0.1, "long": 0.12}
 # Film editor step (scripts/storyboard.py): what counts as a usable frame, and how many
 # moments Gemini looks at when matching the pictures to the words.
 FRAME_MIN_LUMA, FRAME_MAX_LUMA, FRAME_MIN_CONTRAST = 34, 225, 20
@@ -437,6 +438,7 @@ SUBSCRIBE_BADGE_SECONDS = 6.0
 # that explain every shot and original music; no voice-over.
 # When YouTube refuses an upload because of its daily limit (or with --hold), the finished videos
 # wait here and the next daily run publishes them instead of making new ones.
+NEXT_STORY_FILE = STATE_DIR / "next_story.json"   # {"scripts": folder}: the next daily run tells this story
 PENDING_FILE = STATE_DIR / "pending.json"
 PENDING_DIR = ROOT / "pending"     # where the workflow unpacks them
 RAW_SHORT = os.getenv("RAW_SHORT", "true").lower() == "true"

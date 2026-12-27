@@ -457,6 +457,24 @@ def run_daily(args: argparse.Namespace) -> int:
         post_channel_comments()
         return 0
     held: list[Path] = []
+    queued = read_json(config.NEXT_STORY_FILE) or {}
+    if queued.get("scripts") and not (args.dry_run or args.hold or args.mock or args.script):
+        folder = config.ROOT / queued["scripts"]
+        config.NEXT_STORY_FILE.unlink(missing_ok=True)      # tried once; a problem never blocks later days
+        if (folder / "short.json").exists() and (folder / "long.json").exists():
+            args.script, args.long_script = str(folder / "short.json"), str(folder / "long.json")
+            log.info("Telling the queued story: %s", queued["scripts"])
+
+    def build(*a, **kw) -> dict:
+        """A ready-made script that fails is replaced by a new story."""
+        try:
+            return run(args, *a, **kw)
+        except Exception as exc:
+            if not args.script and not args.long_script:
+                raise
+            log.exception("The ready script failed (%s); writing a new one", exc)
+            args.script = args.long_script = None
+            return run(args, *a, **kw)
 
     def keep(script: dict, label: str) -> None:
         folder = archive_outputs(label)
@@ -469,7 +487,7 @@ def run_daily(args: argparse.Namespace) -> int:
     slot_index = 0
     for theme in themes:
         try:
-            script = run(args, "short", theme, publish_at=slot("short", slot_index))
+            script = build("short", theme, publish_at=slot("short", slot_index))
             slot_index += 1
             shorts_done += 1
             keep(script, f"short_{theme}")
@@ -482,7 +500,7 @@ def run_daily(args: argparse.Namespace) -> int:
             stories = None
         else:
             stories = done or None  # with no Shorts, Gemini picks the stories itself
-        long_script = run(args, "long", None, stories, publish_at=slot("long", max(slot_index, len(themes))))
+        long_script = build("long", None, stories, publish_at=slot("long", max(slot_index, len(themes))))
         connect(done, long_script)
         keep(long_script, "long_full_story" if len(themes) == 1 else "long_compilation")
     except Exception as exc:

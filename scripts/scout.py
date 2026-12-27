@@ -204,8 +204,82 @@ class Scout(sb.Reel):
         return self.f._add(rec, dest, rec["topic"]), s
 
 
-def choose(scout: Scout, script: dict, plan: list[dict], fmt: str, again) -> dict[int, list[int]]:
-    """Moments for every part, in small groups of parts; weak parts get new films once."""
+def _far_in_time(title: str, script: dict) -> bool:
+    """The title's own year is more than 30 years from the story (an older building, a modern copy)."""
+    m = re.search(r"1[89]\d\d", str(script.get("year", "")))
+    years = [int(y) for y in re.findall(r"(?<!\d)(1[89]\d\d|20\d\d)(?!\d)", title)]
+    return bool(m and years and min(abs(y - int(m.group())) for y in years) > 30)
+
+
+def photo_fits(path: Path, title: str, text: str, script: dict) -> str:
+    """What the photo shows, or "" when Gemini finds it wrong for these words (or cannot look)."""
+    from google.genai import types
+
+    d = sb._call([
+        f'A history documentary, "{script.get("title", "")}" ({script.get("year", "")}), may show this photo while '
+        f'these words are spoken:\n"{text}"\nThe archive calls the photo: "{title}".\n'
+        "Would a careful editor use it? Answer no when it shows a known person, event, place or product the words "
+        "are not about, when it is clearly from other years or modern, when it is mostly text or a document, "
+        "unclear, or shows suffering or nudity.\n"
+        'Return ONLY JSON: {"photo": [{"see": "6-14 plain words", "fit": 0-10, "use": true or false}]}',
+        types.Part.from_bytes(data=path.read_bytes(), mime_type="image/jpeg")], "photo")
+    got = ((d or {}).get("photo") or [{}])[0]
+    good = isinstance(got, dict) and got.get("use") is True and (sb._ints(got.get("fit"), 11) or [0])[0] >= 7
+    return str(got.get("see") or "photo")[:140] if good else ""
+
+
+def _photo(scout: Scout, query: str, need: int, part: int, tag: str) -> str | None:
+    """One period photo whose title shares `need` words with the query, checked by Gemini."""
+    tries = 0
+    for provider in fa.provider_order(query, "image"):
+        for c in scout.f.search(provider, query, "image"):
+            if tries >= 3 or scout.f.out_of_time:
+                return None
+            if (c.ident in scout.f.tried or not fa.relevant(query, c.title, need=need)
+                    or _far_in_time(c.title, scout.script)):
+                continue
+            scout.f.tried.add(c.ident)
+            tries += 1
+            path = fa.materialize(c, f"{c.provider}_{c.ident}")
+            see = photo_fits(path, c.title, scout.script["narration_segments"][part].get("text", ""),
+                             scout.script) if path else ""
+            if not see:
+                continue
+            log.info("  part %d: photo of %s: %s [%s]", part, tag, c.title[:60], c.license[:30])
+            return scout.f._add({**asdict(c), "id": c.ident, "see": see}, path, True)
+    return None
+
+
+def add_photos(scout: Scout, script: dict, plan: list[dict], weak: dict[int, str], fmt: str) -> int:
+    """Swap a few film shots for photos: real people when they are named, then parts no film fits."""
+    left = math.ceil(sum(p["shots"] for p in plan) * config.MAX_STILL_SHARE[fmt])
+    segs, added = script["narration_segments"], 0
+    jobs, seen = [], set()
+    for p in plan:
+        text = segs[p["index"]].get("text", "")
+        for name in sb.full_names(text):
+            if name not in seen:
+                seen.add(name)
+                jobs.append((p, name, 9, int(text.index(name) / len(text) * p["shots"]), name))
+    jobs += [(p, segs[p["index"]].get("visual", ""), 2, p["shots"] - 1, "the scene") for p in plan if p["index"] in weak]
+    for p, query, need, at, tag in jobs:
+        if added >= left:
+            break
+        at = max(at, 1 if p is plan[0] else 0)        # the opening shot is always film
+        if not query or at >= p["shots"] or p["starts"][at] is None:
+            continue
+        a = None
+        for q in dict.fromkeys([query] if need == 9 else [query, fa.simplify(query)]):
+            a = a or (_photo(scout, q, need, p["index"], tag) if q else None)
+        if a:
+            p["assets"][at], p["starts"][at] = a, None
+            added += 1
+    return added
+
+
+def choose(scout: Scout, script: dict, plan: list[dict], fmt: str, again) -> tuple[dict[int, list[int]], dict[int, str]]:
+    """Moments for every part, in small groups of parts; weak parts get new films once.
+    Also returns the parts that still have no fitting film."""
     chosen: dict[int, list[int]] = {}
     weak: dict[int, str] = {}
     used: set[int] = set()
@@ -235,11 +309,13 @@ def choose(scout: Scout, script: dict, plan: list[dict], fmt: str, again) -> dic
             for p in redo:                   # their moments go back into the pool, except the opening
                 used -= set(chosen[p["index"]][1 if p["index"] == lead else 0:])
             head = chosen[lead][:1] if lead in todo else []
+            for k in todo:
+                weak.pop(k)
             match(redo, opening=False)
             if head:
                 chosen[lead] = (head + [n for n in chosen[lead] if n not in head])[:plan[0]["film"]]
                 used.update(chosen[lead])
-    return chosen
+    return chosen, weak
 
 
 def film_plan(script: dict, fmt: str, slots: list[float], f: "fa.Fetcher") -> list[dict] | None:
@@ -272,7 +348,7 @@ def film_plan(script: dict, fmt: str, slots: list[float], f: "fa.Fetcher") -> li
             out += [c for c in anywhere if c.ident not in scout.films][:2]
         return list({c.source_url: c for c in out}.values())
 
-    chosen = choose(scout, script, plan, fmt, again)
+    chosen, weak = choose(scout, script, plan, fmt, again)
     if sum(len(v) for v in chosen.values()) < total * 0.6:
         log.info("The editor filled only %d of %d shots; using the clip-by-clip method",
                  sum(len(v) for v in chosen.values()), total)
@@ -324,6 +400,12 @@ def film_plan(script: dict, fmt: str, slots: list[float], f: "fa.Fetcher") -> li
         p["starts"] = [got[n][1] for n in chosen[k]]
         p.pop("film", None)
         log.info("  part %d: %s", k, " / ".join(scout.notes.get(n, {}).get("see", "?")[:60] for n in chosen[k]))
+    try:
+        photos = add_photos(scout, script, plan, weak, fmt)
+    except Exception as exc:              # photos are an extra, never a reason to lose the video
+        log.warning("Photos skipped: %s", str(exc)[:150])
+        photos = 0
+    log.info("%d photo(s) added", photos)
     log.info("Picture track: %d shots from %d films, %d different moments, chosen from %d", total,
              len({scout.shots[n][0] for n in pool}), len(set(pool)), len(allowed))
     return plan
