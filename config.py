@@ -57,17 +57,11 @@ CHANNEL_KEYWORDS = ('"back to the 1900s" history "20th century" "archival footag
 CHANNEL_DESCRIPTION = (
     "Step back in time. Back to the 1900s brings the past to life with real archival film, "
     "photographs and paintings: true facts, real events, forgotten inventions, lost species, "
-    "daring missions and the everyday life of the people who were there.
-
-"
+    "daring missions and the everyday life of the people who were there.\n\n"
     "New every day: a real-footage Short in the morning, the full documentary in the afternoon "
-    "and a story Short in the evening.
-
-"
+    "and a story Short in the evening.\n\n"
     "Every story is researched, fact-checked and written by us. All footage is public domain or "
-    "openly licensed, with sources credited in every description. Narration uses a synthetic voice.
-
-"
+    "openly licensed, with sources credited in every description. Narration uses a synthetic voice.\n\n"
     "Subscribe, and come back to the 1900s with us."
 )
 # Playlists each video is added to (created automatically if missing).
