@@ -306,7 +306,12 @@ def deliver(args: argparse.Namespace, script: dict, meta: dict, folder: Path, pu
     description = meta["description"].replace(SHORTS_HERE + "\n\n", (shorts_block(shorts or []) + "\n\n").lstrip("\n"))
     if kind == "raw" and full and full.get("video_id"):
         script["full_video"] = {"id": full["video_id"], "title": full["title"]}
-        description = f"\u25B6 Full story: https://youtu.be/{full['video_id']}\n\n{description}"
+        live = full.get("live_from")
+        later = ""
+        if live and live > (publish_at or datetime.now(timezone.utc)):   # this Short is public before the full video
+            ist = live + timedelta(hours=config.PEAK_TIMEZONE_OFFSET_HOURS)
+            later = f" (live from {ist.hour % 12 or 12}:{ist:%M %p} IST, {ist:%B} {ist.day})"
+        description = f"\u25B6 Full story: https://youtu.be/{full['video_id']}{later}\n\n{description}"
     try:
         video_id = youtube_uploader.upload(folder / config.FINAL_VIDEO.name, meta["title"], description, meta["tags"],
                                            folder / config.THUMBNAIL_FILE.name, args.privacy, publish_at=publish_at)
@@ -320,7 +325,7 @@ def deliver(args: argparse.Namespace, script: dict, meta: dict, folder: Path, pu
     write_json(folder / config.METADATA_FILE.name, {
         **meta, "description": description, "video_id": video_id,
         **({"publish_at": publish_at.isoformat()} if publish_at else {})})
-    script["video_id"] = video_id
+    script["video_id"], script["live_from"] = video_id, publish_at
     update_history(script, fmt, video_id, False)
     return video_id
 

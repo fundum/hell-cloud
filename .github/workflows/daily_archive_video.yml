@@ -36,6 +36,10 @@ on:
         description: "Daily mode: build now, let the next daily run publish the videos"
         type: boolean
         default: false
+      wait_until:
+        description: "Start building at this time today, UTC (HH:MM); empty = now"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -101,6 +105,15 @@ jobs:
             done
             ls -R pending | head -n 40 || true
           fi
+
+      - name: Wait for the start time
+        if: inputs.wait_until != ''
+        env:
+          WAIT_UNTIL: ${{ inputs.wait_until }}
+        run: |
+          LEFT=$(( $(date -u -d "$WAIT_UNTIL" +%s) - $(date +%s) ))
+          echo "Waiting $LEFT s"
+          if [ "$LEFT" -gt 0 ] && [ "$LEFT" -lt 9000 ]; then sleep "$LEFT"; fi
 
       - name: Build (and upload) video
         env:

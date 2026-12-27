@@ -462,20 +462,20 @@ PEAK_TIMEZONE_OFFSET_HOURS = 5.5   # slots are written in IST (UTC+5:30)
 # Daily plan: "focused" = 1 Short + 1 long deep dive on the SAME story (theme rotates
 # by day); "variety" = 3 Shorts (one per theme) + 1 long video with 3 chapters.
 DAILY_PLAN = os.getenv("DAILY_PLAN", "focused")
-PEAK_SLOTS_BY_PLAN = {              # India's evening peak and morning; nothing goes public at night
+PEAK_SLOTS_BY_PLAN = {              # the times the channel owner chose; nothing goes public at night
     "focused": {
-        "long":    19.0,   # 7:00 PM IST - first, so the Short's link to it works
-        "short_1": 20.0,   # 8:00 PM IST
-        "raw":     33.0,   # 9:00 AM IST next day - hours away from the other Short, so they don't compete
+        "raw":     9.0,    # 9:00 AM IST - morning Short (raw footage)
+        "long":    15.0,   # 3:00 PM IST - time to be processed and indexed before the evening peak
+        "short_1": 19.0,   # 7:00 PM IST - evening Short, the full video is already live
     },
     "variety": {
-        "short_1": 18.5,   # 6:30 PM IST
-        "short_2": 19.5,   # 7:30 PM IST
-        "short_3": 20.5,   # 8:30 PM IST
-        "long":    21.5,   # 9:30 PM IST - after the Shorts it combines
+        "short_1": 9.0,
+        "short_2": 14.0,
+        "short_3": 19.0,
+        "long":    20.0,   # after the Shorts it combines
     },
 }
-PEAK_LAST_HOUR = 21.0              # a run that starts later moves all its videos one day on
+PEAK_LAST_HOUR = 14.0              # a run that starts after 2 PM IST makes the next day's videos
 PEAK_SLOTS = PEAK_SLOTS_BY_PLAN.get(DAILY_PLAN, PEAK_SLOTS_BY_PLAN["focused"])
 YOUTUBE_CATEGORY_ID = "27"         # Education
 YOUTUBE_SCOPES = [
