@@ -99,6 +99,61 @@
       "format": "long",
       "video_id": "lAYA0JzMIJI",
       "dry_run": false
+    },
+    {
+      "date": "2026-12-27",
+      "title": "1956: The Self-Driving Car That Was Only Pretending",
+      "topic_key": "1956-firebird-self-driving-car-corrected",
+      "year": "1956",
+      "theme": "wait_that_was_real",
+      "format": "short",
+      "style": {
+        "kind": "short",
+        "format": "promise_and_truth",
+        "look": "newsprint",
+        "voice": "en-US-AvaMultilingualNeural",
+        "mood": "hopeful"
+      },
+      "video_id": "TyutipDYUwk",
+      "dry_run": false,
+      "comment": "▶ FULL VIDEO: “1956: The Self-Driving Family Car That Couldn't Drive Itself”\nhttps://youtu.be/o0ys8OS43ZI\n(also on our channel page)\n\n💬 Would you have let go of the wheel? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s"
+    },
+    {
+      "date": "2026-12-27",
+      "title": "1956: The Self-Driving Family Car That Couldn't Drive Itself",
+      "topic_key": "1956-firebird-self-driving-car-corrected-full",
+      "year": "1956",
+      "theme": "wait_that_was_real",
+      "format": "long",
+      "style": {
+        "kind": "long",
+        "format": "promise_and_truth",
+        "look": "atomic",
+        "voice": "en-US-AvaMultilingualNeural",
+        "mood": "hopeful"
+      },
+      "video_id": "o0ys8OS43ZI",
+      "dry_run": false,
+      "comment": "💬 When the road finally gives you your hands back, who will you turn to? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s"
+    },
+    {
+      "date": "2026-12-27",
+      "title": "1956: Real Footage of the Car That Promised to Drive Itself",
+      "topic_key": "1956-firebird-self-driving-car-corrected-full-raw",
+      "year": "1956",
+      "theme": "wait_that_was_real",
+      "format": "short",
+      "style": {
+        "kind": "raw",
+        "format": "slow",
+        "look": "typewriter",
+        "voice": "",
+        "mood": "hopeful"
+      },
+      "video_id": "2w4keBedoxY",
+      "dry_run": false,
+      "comment": "▶ FULL VIDEO: “1956: The Self-Driving Family Car That Couldn't Drive Itself”\nhttps://youtu.be/o0ys8OS43ZI\n(also on our channel page)\n\n💬 When the road finally gives you your hands back, who will you turn to? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s",
+      "commented": true
     }
   ]
 }
