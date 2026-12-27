@@ -160,6 +160,17 @@
  },
  {
   "theme": "wait_that_was_real",
+  "story": "The turtle that taught children to duck and cover",
+  "wikipedia": [
+   "Duck and Cover (film)"
+  ],
+  "films": [
+   "Duck and Cover",
+   "civil defense school"
+  ]
+ },
+ {
+  "theme": "wait_that_was_real",
   "story": "The 1964 World's Fair and its promises",
   "wikipedia": [
    "1964 New York World's Fair"
@@ -499,6 +510,17 @@
   "films": [
    "one room school",
    "rural school"
+  ]
+ },
+ {
+  "theme": "voices_everyday_life",
+  "story": "The gardens that fed the home front",
+  "wikipedia": [
+   "Victory garden"
+  ],
+  "films": [
+   "Victory garden",
+   "victory gardens vegetables"
   ]
  },
  {

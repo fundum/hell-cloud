@@ -129,10 +129,10 @@ BLOCKED_TERMS = [
     "spy", "spies", "cia", "kgb", "mi6", "coup", "dictator", "regime", "nazi",
     "fascist", "communist party", "hitler", "stalin", "mussolini", "majestic 12",
     "ufo", "conspiracy",
-    # military subjects (the channel owner's rule)
+    # fighting and weapons (the channel owner's rule); civilian life in wartime is allowed
     "military", "army", "soldier", "soldiers", "troops", "infantry", "battlefield", "battle of", "warfare",
-    "world war", "wartime", "invasion", "warship", "warships", "bomber", "bombers", "bombing", "missile",
-    "missiles", "weapon", "weapons", "atomic bomb", "nuclear test", "civil defense",
+    "invasion", "warship", "warships", "bomber", "bombers", "bombing", "missile",
+    "missiles", "weapon", "weapons", "atomic bomb", "nuclear test",
 ]
 
 # Footage that is never used: real deaths and injuries, cruelty, nudity, racist caricature.
