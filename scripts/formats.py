@@ -44,7 +44,58 @@ RYAN, SONIA = "en-GB-RyanNeural", "en-GB-SoniaNeural"
 # fits: when the content suits it · short / long: structure for the writer · chapters: how the
 # long video's chapter titles read · pace: shot length factor · themes: natural home, used
 # only when the writer's choice can't be used.
+# What a video offers its viewer. They take turns, so the channel is not only everyday-life stories.
+CONTENT: dict[str, str] = {
+    "facts": "TRUE FACTS. Pick ONE filmable subject and give the viewer 4 to 6 (long video: 8 to 12) surprising, "
+             "well-documented facts about it, each with a concrete number, name, date or comparison. Put the second "
+             "best first and the best last. Every fact teaches something new; no fact is only an opinion or a mood.",
+    "event": "SOMETHING THAT REALLY HAPPENED. Pick ONE documented event with a place and a date: what led to it, "
+             "what happened moment by moment, and what changed because of it. Information first, feelings second. A "
+             "job, a habit or a typical day is NOT an event: name the day it happened.",
+    "knowledge": "HISTORY KNOWLEDGE. Answer ONE how, why or where-did-it-come-from question about the 1900s so that "
+                 "the viewer understands it: how it worked, why people did it, why it ended. Explain causes simply, "
+                 "with real numbers and one everyday comparison.",
+    "documentary": "A DOCUMENTARY. Take ONE big real subject of the 1900s (a place, a project, a disaster, an expedition, an "
+                   "industry, a species) and document it properly: the situation before, the people and decisions, the "
+                   "turning points in dated order, the evidence we still have, and what it left behind. Say what is "
+                   "known, and say so when something is disputed. A Short covers its single most telling chapter.",
+    "story": "A HUMAN STORY. Tell ONE true story through the people who lived it: what they hoped, did and felt.",
+}
+
+# formats made of moods and small daily moments: only for human stories
+DAILY_LIFE = ("one_day", "letter", "five_small_things")
+# formats that suit the other kinds best (any but DAILY_LIFE when these were all used lately)
+SUITS = {
+    "facts": ("fact_file", "life_of_a_thing", "promise_and_truth", "then_and_now", "mystery"),
+    "event": ("countdown", "mystery", "portrait", "fact_file", "how_and_why"),
+    "knowledge": ("how_and_why", "step_by_step", "life_of_a_thing", "then_and_now", "mystery"),
+    "documentary": ("countdown", "portrait", "life_of_a_thing", "promise_and_truth", "how_and_why", "fact_file"),
+}
+
+
 STORY_FORMATS: dict[str, dict] = {
+    "fact_file": {
+        "fits": "several surprising, documented facts about one subject",
+        "short": "One fact per segment, each more surprising than the last, and each linked to the one before by a "
+                 "'but', a 'because' or a contrast. Never read out numbers like a list. The best fact comes last.",
+        "long": "Each chapter opens one surprising fact, proves it with what really happened, and explains why it was "
+                "so. The facts build on each other until the last one changes how the viewer sees the whole subject.",
+        "chapters": "the fact in a few words, e.g. 'It Weighed Thirty Tons', 'Nobody Owned One'",
+        "looks": ["bulletin", "atomic", "newsprint"], "voices": [BRIAN, ANDREW, EMMA],
+        "mood": "curious", "pace": 0.92,
+        "themes": ["wait_that_was_real", "lost_nature_missions", "voices_everyday_life"],
+    },
+    "how_and_why": {
+        "fits": "a how, why or where-did-it-come-from question about the past",
+        "short": "Ask the question at once, give the answer most people would guess, show in one step why it is not "
+                 "enough, then explain the real answer simply, cause by cause.",
+        "long": "Ask one question and answer it layer by layer: what people see, how it worked underneath, why it was "
+                "done that way, what it cost, and why it ended. Each chapter answers one question and raises the next.",
+        "chapters": "short questions, e.g. 'Why Ice?', 'Who Paid for It?', 'What Ended It?'",
+        "looks": ["typewriter", "gallery", "atomic"], "voices": [RYAN, AVA, BRIAN],
+        "mood": "curious", "pace": 0.98,
+        "themes": ["wait_that_was_real", "lost_nature_missions", "voices_everyday_life"],
+    },
     "one_day": {
         "fits": "everyday life, a job, a school, a street or a home: things ordinary people did every day",
         "short": "Live one ordinary day beside the viewer, from first light to evening, in the present tense "
@@ -314,11 +365,25 @@ def _least_used(options: list[str], recent: list[str], seed: str) -> str:
     return _pick([o for o in options if age[o] == best], seed)
 
 
-def allowed(fmt: str, history: dict, not_these: tuple[str, ...] = ()) -> list[str]:
+def allowed(fmt: str, history: dict, not_these: tuple[str, ...] = (), content: str = "story") -> list[str]:
     """Formats the writer may choose from: not the ones of the last few videos of this length,
     nor the one that told the same story today."""
     blocked = set(_recent(history, "format", fmt)[:config.FORMAT_REST]) | set(not_these)
+    if content != "story":
+        blocked |= set(DAILY_LIFE)
+    best = [k for k in SUITS.get(content, ()) if k not in blocked]
+    if best:
+        return best
     return [k for k in STORY_FORMATS if k not in blocked] or list(STORY_FORMATS)
+
+
+def content_kind(history: dict, stories: list[dict] | None = None) -> str:
+    """What today's videos offer: the kind not used for longest. The long video follows its Short."""
+    if stories:
+        kind = (stories[0].get("style") or {}).get("content")
+        return kind if kind in CONTENT else "story"
+    recent = _recent(history, "content", "short")
+    return max(CONTENT, key=lambda k: recent.index(k) if k in recent else len(recent) + 1)
 
 
 def menu(fmt: str, options: list[str]) -> str:
@@ -374,7 +439,7 @@ def finish(script: dict, fmt: str) -> None:
 def assign(script: dict, fmt: str, history: dict, not_these: tuple[str, ...] = ()) -> dict:
     """Settle the format, look and narrator of a script: script["style"]."""
     seed = str(script.get("topic_key") or script.get("title")) + fmt
-    options = allowed(fmt, history, not_these)
+    options = allowed(fmt, history, not_these, script.get("content") or "story")
     chosen = str(script.get("story_format") or "").strip().lower()
     if chosen not in STORY_FORMATS or (chosen not in options and not script.get("fixed_format")):
         home = [k for k in options if script.get("theme") in STORY_FORMATS[k]["themes"]] or options
@@ -385,7 +450,8 @@ def assign(script: dict, fmt: str, history: dict, not_these: tuple[str, ...] = (
     pool = [x for x in f["looks"] if x not in looks[:2]] or [x for x in f["looks"] if x not in looks[:1]] or f["looks"]
     script["story_format"] = chosen
     script["style"] = {"kind": fmt, "format": chosen, "look": _least_used(pool, looks, seed),
-                       "voice": _least_used(f["voices"], voices, seed), "mood": f["mood"]}
+                       "voice": _least_used(f["voices"], voices, seed), "mood": f["mood"],
+                       **({"content": script["content"]} if script.get("content") in CONTENT else {})}
     log.info("Format: %s | look: %s | voice: %s | music: %s", chosen, script["style"]["look"],
              script["style"]["voice"], f["mood"])
     return script

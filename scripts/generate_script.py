@@ -126,13 +126,18 @@ def is_duplicate(script: dict, history: dict) -> str | None:
 def build_prompt(fmt: str, history: dict, avoid_note: str = "", theme: str | None = None,
                  stories: list[dict] | None = None) -> str:
     spec = config.FORMATS[fmt]
-    options = formats.allowed(fmt, history, _formats_of(stories))
+    content = formats.content_kind(history, stories)
+    options = formats.allowed(fmt, history, _formats_of(stories), content)
     seed = f"{date.today()}{fmt}{len(avoid_note)}"
     w_lo, w_hi = spec["words"]
     s_lo, s_hi = spec["segments"]
     past = [f"- {v.get('title')} [{v.get('topic_key', '')}]"
             for v in history.get("videos", [])[-config.HISTORY_PROMPT_LIMIT:]]
     past_block = "\n".join(past) if past else "- (none yet)"
+    people = ("""Centre real, ordinary people (a mother, a mechanic, a child at the window) and their
+    hopes, worries and small joys, so viewers see themselves and their own families in them.""" if content == "story"
+              else """Lead with information: every segment must teach at least one concrete, documented thing
+    (a date, a number, a name, a cause). One or two human touches are enough; do not turn it into a daily-life scene.""")
     themes = "\n".join(f'{i}. "{t["label"]}" (id: {k}): {t["brief"]}'
                        for i, (k, t) in enumerate(config.THEMES.items(), 1))
     kind = ("a vertical YouTube Short (40 seconds to 1 minute 30, as the story needs)" if fmt == "short"
@@ -180,14 +185,17 @@ Themes for reference:
 {themes}
 """
     else:
-        focus = (f'\nThis video MUST belong to theme "{config.THEMES[theme]["label"]}" (id: {theme}).'
+        focus = (f'\nLook first in theme "{config.THEMES[theme]["label"]}" (id: {theme}); '
+                 'if a clearly better subject lies elsewhere, take it and return the theme id that fits it.'
                  if theme in config.THEMES else "")
         task = f"""Today is {date.today().isoformat()}. Pick the single most fascinating, viral-worthy TRUE
 story from the 20th century (1900-1999) for {kind}. You have full creative freedom
-across - and may blend - these three themes:
+across - and may blend - these themes, and may leave them for any better subject of 1900-1999:
 {themes}
 {focus}"""
     return task + f"""
+WHAT THIS VIDEO OFFERS (the theme only says where to look; this decides the subject and fills the script):
+{formats.CONTENT[content]}
 ON THIS DAY: today is {date.today():%B %d}. If a genuinely strong story (that fits the rules)
 happened on this date or this week in 1900-1999, prefer it and mention it naturally
 ("On this day in 1925 ..."); its title may start with the date, e.g. "{date.today():%b %d}, 1925: ...".
@@ -236,10 +244,9 @@ WRITING RULES
   no scene-setting, no "imagine", no "in the early 1900s" warm-up.
   {formats.frame(fmt, seed)}
 - VOICE & FEELING (every video): take the listener back in time and let them FEEL it.
-  * Immerse with the senses: what the street sounded like, the smell of coal smoke or fresh
+  * Immerse with the senses{"" if content == "story" else " (briefly, once or twice)"}: what the street sounded like, the smell of coal smoke or fresh
     bread, the weight of a coat, the light in a kitchen, the price of a loaf.
-  * Centre real, ordinary people (a mother, a mechanic, a child at the window) and their
-    hopes, worries and small joys, so viewers see themselves and their own families in them.
+  * {people}
     Only use real names when documented; otherwise describe people without inventing names.
   * Gently connect past and present, in new words every time, and leave room for wonder,
     nostalgia and quiet warmth.
@@ -549,7 +556,7 @@ def validate(script: dict, fmt: str) -> dict:
         year = m.group(1) if m else ""
     script["year"] = year
     if script.get("theme") not in config.THEMES:
-        script["theme"] = "voices_everyday_life"
+        script["theme"] = "open_archive"
     script["topic_key"] = str(script.get("topic_key") or script["title"]).strip()
     script["thumbnail_text"] = str(script.get("thumbnail_text") or script["hook"])[:60]
     style = str(script.get("thumbnail_style") or "").strip().lower()
@@ -592,7 +599,7 @@ def checked(script: dict, fmt: str) -> dict:
 
     script = verify(script, fmt)
     if script.get("fact_check", {}).get("verdict") == "fixed":
-        keep = {k: script[k] for k in ("theme", "source_topics", "fact_check", "bank", "story_format", "style")
+        keep = {k: script[k] for k in ("theme", "source_topics", "fact_check", "bank", "story_format", "style", "content")
                 if k in script}
         script = validate(script, fmt)
         script.update(keep)
@@ -649,7 +656,7 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
                     f'{", ".join(tested["wikipedia"])}). Real film of it exists.')
             if facts:
                 note += ("\nEvery name, date, number and event must come from this SOURCE TEXT; leave out what it "
-                         f"does not say. Tell it as a human story, not an encyclopedia entry.\nSOURCE TEXT:\n{facts}")
+                         f"does not say. Tell it warmly, never like an encyclopedia entry.\nSOURCE TEXT:\n{facts}")
         elif sources:
             note += ("\nEvery name, date, number and event must come from the Short above or this SOURCE TEXT; "
                      f"leave out what they do not say.\nSOURCE TEXT:\n{sources}")
@@ -660,10 +667,11 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
             if tested:
                 draft["wikipedia_topics"] = tested["wikipedia"]
                 draft["search_queries"] = list(dict.fromkeys(tested["films"] + (draft.get("search_queries") or [])))
+            draft_theme = draft.get("theme")
             script = validate(draft, fmt)
             if tested:
                 script["bank"] = tested["story"]
-            if theme in config.THEMES and not stories:
+            if theme in config.THEMES and not stories and draft_theme not in config.THEMES:
                 script["theme"] = theme
             if stories and len(stories) == 1:
                 script["theme"] = stories[0].get("theme", "deep-dive")
@@ -681,6 +689,7 @@ def generate(fmt: str = config.DEFAULT_FORMAT, mock: bool = False, attempts: int
                 if story_films(script) < config.MIN_STORY_FILMS:
                     raise ValueError("there is no public-domain FILM about that story, only photos; choose one "
                                      "that was surely filmed")
+            script["content"] = formats.content_kind(history, stories)
             script = checked(formats.assign(script, fmt, history, _formats_of(stories)), fmt)
             write_json(config.SCRIPT_FILE, script)
             SESSION_VIDEOS.append({"title": script["title"], "topic_key": script["topic_key"], "format": fmt,

@@ -78,7 +78,9 @@ THEMES = {
         "brief": (
             "1900s-1990s street scenes, old daily habits, historical India and world "
             "cultures, oral histories, extinct or endangered languages, forgotten "
-            "sounds, markets, trams, festivals, schools, kitchens, fashion, trades."
+            "sounds, markets, trams, festivals, schools, kitchens, fashion, trades; also "
+            "how money, food, medicine, language, travel and radio really worked, and "
+            "real events that changed ordinary places."
         ),
     },
     "lost_nature_missions": {
@@ -86,7 +88,8 @@ THEMES = {
         "brief": (
             "16mm expeditions, vanished wildlife and extinct species (thylacine, "
             "passenger pigeon...), Apollo/NASA missions, early ocean and jungle "
-            "exploration, polar journeys, Smithsonian field records."
+            "exploration, polar journeys, Smithsonian field records; also the science "
+            "behind them, records, discoveries, storms, eruptions and rescues."
         ),
     },
     "wait_that_was_real": {
@@ -94,7 +97,16 @@ THEMES = {
         "brief": (
             "1960s predictions about the future, disappearing jobs (switchboard "
             "operators, knocker-uppers, ice cutters), bizarre vintage educational "
-            "and safety films, pre-internet technology, weird everyday inventions."
+            "and safety films, pre-internet technology, weird everyday inventions; also "
+            "how strange machines worked, odd laws and customs, engineering feats and failures."
+        ),
+    },
+    "open_archive": {
+        "label": "Anything From the Archives",
+        "brief": (
+            "any other true subject of 1900-1999 with public-domain film: sport, music, "
+            "cinema, dance, trains, ships, aircraft, bridges, medicine, food, animals, "
+            "weather, disasters and rescues, science, art, travel, any country."
         ),
     },
 }
