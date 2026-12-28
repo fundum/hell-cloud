@@ -146,7 +146,7 @@ jobs:
         with:
           name: video-${{ github.run_number }}
           path: output/runs/
-          retention-days: 5
+          retention-days: 1       # built after 5 PM, all uploaded by 5 PM the next day
           compression-level: 0
           if-no-files-found: error
 
@@ -156,7 +156,7 @@ jobs:
         with:
           name: sheets-${{ github.run_number }}
           path: output/sheets/
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: ignore
 
       - name: Commit history
