@@ -161,8 +161,9 @@ The title must be a NEW, longer-form title for the same story with the year hook
 Use topic_key "{s.get("topic_key", "story")}-full".
 ALSO write fields for a second Short with NO voice-over: the real archival film, edited
 with on-screen captions that explain every shot and an original music score:
-  "raw_title": 40-65 chars, starts with the year + colon, says it is real footage and
-    opens a curiosity gap (e.g. "1956: Real Footage of the Highway That Drove Your Car");
+  "raw_title": 40-65 chars, starts with the year + colon and opens a curiosity gap with a true fact.
+    Never call it footage of the subject: the old film may only show the time and place
+    (e.g. "1956: The Highway That Was Meant to Drive Your Car");
   "raw_hook": 3-7 word ALL-CAPS header hook with ONE *starred* word (e.g. "LOOK, NO *HANDS*");
   "raw_cards": 6-7 on-screen captions (6-12 words each) that tell the story in order
     without narration: what you see plus context, factual and concrete (e.g. "Detroit,

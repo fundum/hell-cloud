@@ -380,7 +380,7 @@ def build(long_script: dict, out: Path) -> dict | None:
                         + f"{config.CHANNEL_NAME}: a short narration, a caption with a fact on every shot and "
                         "an original music score. "
                         + str(long_script.get("description", "")).split("\n")[0]
-                        + ("\n\nWhat you're seeing:\n" + "\n".join(f"\u2022 {c}" for c in cards if c)
+                        + ("\n\nThe story in this Short:\n" + "\n".join(f"\u2022 {c}" for c in cards if c)
                            if any(cards) else "")
                         + "\n\nMusic: an original score composed for this channel."),
         "tags": ["real footage", "archival film", "old film", "history"] + list(long_script.get("tags", [])),

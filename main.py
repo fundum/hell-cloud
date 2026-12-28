@@ -368,6 +368,11 @@ def publish_next(args: argparse.Namespace) -> bool:
     full = (waiting.get("full_online") or [None])[0]
     folder, tries = left[0], int(waiting.get("tries", 0)) + 1
     meta, script = read_json(folder / config.METADATA_FILE.name), read_json(folder / config.SCRIPT_FILE.name)
+    fix = (waiting.get("corrections") or {}).get(folder.name, {})     # text corrected after the review
+    meta.update({k: v for k, v in fix.items() if k != "replace"})
+    for old, new in fix.get("replace", {}).items():
+        meta["description"] = meta["description"].replace(old, new)
+    script["title"] = meta["title"] if "title" in fix else script["title"]
     kind = meta.get("kind", meta["format"])
     try:
         deliver(args, script, meta, folder, shorts=shorts, full=full)

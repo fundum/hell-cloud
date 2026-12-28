@@ -39,7 +39,7 @@ on:
 
 permissions:
   contents: write
-  actions: read      # fetch finished videos that wait in an earlier run's artifact
+  actions: write     # fetch the waiting videos from an earlier run's artifact, and delete old artifacts
 
 concurrency:
   group: archive-video
@@ -55,6 +55,8 @@ jobs:
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}      # the newest state, also when this run waited for another one
 
       - uses: actions/setup-python@v5
         with:
@@ -99,6 +101,9 @@ jobs:
               gh run download "$RUN" --name "$ART" --dir pending && break
               sleep 10
             done
+            if [ -d pending ] && [ ! -d pending/output ]; then     # the artifact holds only the content of output/runs/
+              mkdir -p unpack/output && mv pending unpack/output/runs && mv unpack pending
+            fi
             ls -R pending | head -n 40 || true
           fi
 
@@ -126,16 +131,24 @@ jobs:
           if [ "${{ inputs.hold }}" = "true" ]; then ARGS="$ARGS --hold"; fi
           python main.py $ARGS
 
-      - name: Upload output as artifact
+      # GitHub keeps only what is still needed: the videos that wait for their upload
+      - name: Do videos wait in this run?
+        id: keep
         if: always()
+        run: |
+          RUN=$(python -c "import json,os; p='state/pending.json'; print(json.load(open(p))['run'] if os.path.exists(p) else '')")
+          if [ "$RUN" = "${{ github.run_id }}" ]; then echo "videos=yes" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Keep the waiting videos
+        id: store
+        if: always() && steps.keep.outputs.videos == 'yes'
         uses: actions/upload-artifact@v4
         with:
           name: video-${{ github.run_number }}
-          path: |
-            output/
-            temp/script.json
-          retention-days: 14
-          if-no-files-found: ignore
+          path: output/runs/
+          retention-days: 5
+          compression-level: 0
+          if-no-files-found: error
 
       - name: Upload contact sheets
         if: always()
@@ -143,10 +156,11 @@ jobs:
         with:
           name: sheets-${{ github.run_number }}
           path: output/sheets/
-          retention-days: 14
+          retention-days: 3
           if-no-files-found: ignore
 
       - name: Commit history
+        id: commit
         if: always()
         run: |
           git config user.name "github-actions[bot]"
@@ -154,7 +168,21 @@ jobs:
           git add -A state
           if git diff --cached --quiet; then echo "No history change"; exit 0; fi
           git commit -m "chore: record video in history [skip ci]"
-          for i in 1 2 3; do
-            git pull --rebase origin "${GITHUB_REF_NAME}" && git push && break
+          for i in 1 2 3 4; do
+            if git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" && git push; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
             sleep 5
+          done
+          echo "::error::The state could not be saved"; exit 1
+
+      - name: Delete videos that are already online
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          KEEP=$(python -c "import json,os; p='state/pending.json'; print(json.load(open(p))['artifact'] if os.path.exists(p) else '')")
+          gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
+            -q '.artifacts[] | select(.expired|not) | select(.name|startswith("video-")) | "\(.id) \(.name)"' |
+          while read -r ID NAME; do
+            if [ "$NAME" != "$KEEP" ]; then echo "Deleting $NAME"; gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$ID" || true; fi
           done

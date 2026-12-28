@@ -1,0 +1,20 @@
+{
+  "run": "52300263064",
+  "artifact": "video-15",
+  "date": "2026-12-28",
+  "folders": [
+    "output/runs/2026-12-28_short_wait_that_was_real",
+    "output/runs/2026-12-28_long_full_story",
+    "output/runs/2026-12-28_short_raw"
+  ],
+  "shorts_online": [],
+  "full_online": [],
+  "corrections": {
+    "2026-12-28_short_raw": {
+      "title": "1897: When New York's Mail Flew Underground",
+      "replace": {
+        "What you're seeing:": "The story in this Short (the old film shows streets and offices of the past, not the tubes themselves):"
+      }
+    }
+  }
+}
