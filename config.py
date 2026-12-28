@@ -58,8 +58,7 @@ CHANNEL_DESCRIPTION = (
     "Step back in time. Back to the 1900s brings the past to life with real archival film, "
     "photographs and paintings: true facts, real events, forgotten inventions, lost species, "
     "daring missions and the everyday life of the people who were there.\n\n"
-    "New every day: a real-footage Short in the morning, the full documentary in the afternoon "
-    "and a story Short in the evening.\n\n"
+    "New every day: a full documentary, a story Short and a real-footage Short.\n\n"
     "Every story is researched, fact-checked and written by us. All footage is public domain or "
     "openly licensed, with sources credited in every description. Narration uses a synthetic voice.\n\n"
     "Subscribe, and come back to the 1900s with us."
@@ -479,9 +478,9 @@ RAW_AMBIENT_UNDER_MUSIC_DB = -20
 RAW_ZOOM = 0.08                    # slow push-in / pull-out per shot (8%)
 RAW_HOOK_FREEZE = 1.2              # the opening moment freezes for a beat (s)
 # Daily batch publishing (YouTube scheduled publishing).
-# "peak" = fixed peak-hour slots below; a number = that many hours between videos;
-# "0" = everything public as soon as it uploads.
-PUBLISH_SCHEDULE = os.getenv("PUBLISH_SCHEDULE", "peak")
+# "now" = public as soon as built (at night: the next peak slots); "peak" = fixed peak-hour slots below; a number = that many hours between videos;
+# "0" = everything public as soon as it uploads, at any hour.
+PUBLISH_SCHEDULE = os.getenv("PUBLISH_SCHEDULE", "now")
 PEAK_TIMEZONE_OFFSET_HOURS = 5.5   # slots are written in IST (UTC+5:30)
 # Hours after midnight (IST) of the run day; >24 means the next day.
 # Daily plan: "focused" = 1 Short + 1 long deep dive on the SAME story (theme rotates
@@ -500,6 +499,7 @@ PEAK_SLOTS_BY_PLAN = {              # the times the channel owner chose; nothing
         "long":    20.0,   # after the Shorts it combines
     },
 }
+DAY_STARTS, DAY_ENDS = 8, 22       # IST hours in which "now" may publish
 PEAK_LAST_HOUR = 14.0              # a run that starts after 2 PM IST makes the next day's videos
 PEAK_SLOTS = PEAK_SLOTS_BY_PLAN.get(DAILY_PLAN, PEAK_SLOTS_BY_PLAN["focused"])
 YOUTUBE_CATEGORY_ID = "27"         # Education

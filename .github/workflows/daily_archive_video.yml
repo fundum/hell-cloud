@@ -21,9 +21,9 @@ on:
         options: [public, unlisted, private]
         default: public
       publish_schedule:
-        description: "Daily batch: peak (peak-hour slots), a number of hours between videos, or 0 (all at once)"
+        description: "Daily batch: now (public as soon as built, never at night), peak (peak-hour slots), or hours between videos"
         type: string
-        default: "peak"
+        default: "now"
       scripts:
         description: "Daily mode: folder with short.json + long.json to use instead of writing new scripts"
         type: string
@@ -119,7 +119,7 @@ jobs:
         env:
           SCRIPTS: ${{ inputs.scripts }}
         run: |
-          ARGS="--privacy ${{ inputs.privacy || 'public' }} --publish-schedule ${{ inputs.publish_schedule || 'peak' }}"
+          ARGS="--privacy ${{ inputs.privacy || 'public' }} --publish-schedule ${{ inputs.publish_schedule || 'now' }}"
           if [ "${{ inputs.mode || 'daily' }}" = "daily" ]; then
             ARGS="$ARGS --daily"
             if [ -n "$SCRIPTS" ]; then ARGS="$ARGS --script $SCRIPTS/short.json --long-script $SCRIPTS/long.json"; fi

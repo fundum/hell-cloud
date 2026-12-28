@@ -204,7 +204,7 @@ cron-job.org starts the workflow **every day at 5:00 PM IST (11:30 UTC)**. GitHu
    - URL: `https://api.github.com/repos/fundum/hell-cloud/actions/workflows/daily_archive_video.yml/dispatches`
    - Method: `POST`
    - Headers: `Accept: application/vnd.github+json`, `Authorization: Bearer <token>`, `X-GitHub-Api-Version: 2022-11-28`, `Content-Type: application/json`
-   - Body: `{"ref":"main"}` (the workflow defaults: daily batch, public, peak slots)
+   - Body: `{"ref":"main"}` (the workflow defaults: daily batch, public as soon as built)
    - Schedule: every day at 11:30 UTC (or 17:00 with time zone Asia/Kolkata).
    - To test without uploading anything, use the body `{"ref":"main","inputs":{"dry_run":"true"}}` once, then switch it back.
 3. GitHub replies `204 No Content` when the run has started.
@@ -220,7 +220,7 @@ Everything is in `config.py`. These environment variables override the most comm
 | `GEMINI_MODEL` | `gemini-3.8-flash` | primary model (fallbacks are in config; retired models are skipped automatically) |
 | `TTS_VOICE` | `en-US-AndrewMultilingualNeural` | narrator (`en-GB-RyanNeural` is the fallback) |
 | `YOUTUBE_PRIVACY` | `public` | default privacy status |
-| `PUBLISH_SCHEDULE` | `peak` | daily batch: `peak` slots, hours between videos, or `0` |
+| `PUBLISH_SCHEDULE` | `now` | daily batch: `now` (public once built, never at night), `peak` slots, hours between videos, or `0` |
 | `DAILY_PLAN` | `focused` | daily batch: `focused` (1 Short + full-story long) or `variety` (3 Shorts + 1 long) |
 | `THUMB_FOCUS_CIRCLE` | `true` | red circle (and arrow) on the thumbnail's intriguing object |
 | `RAW_SHORT` | `true` | daily real-footage Short (fact captions, original music, two spoken lines) after the long video |

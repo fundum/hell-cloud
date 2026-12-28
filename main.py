@@ -440,10 +440,13 @@ def run_daily(args: argparse.Namespace) -> int:
     def slot(kind: str, i: int) -> datetime | None:
         """When video i (kind 'short'/'long') should go public; None = immediately."""
         nonlocal base
-        if args.dry_run or args.hold or schedule in ("0", "now", "none", ""):
+        if args.dry_run or args.hold or schedule in ("0", "none", ""):
             return None
         now = datetime.now(timezone.utc)
-        if schedule == "peak":
+        hour = (now + timedelta(hours=config.PEAK_TIMEZONE_OFFSET_HOURS)).hour
+        if schedule == "now" and config.DAY_STARTS <= hour < config.DAY_ENDS:
+            return None
+        if schedule in ("now", "peak"):     # "now" at night waits for the next slots
             key = kind if kind in ("long", "raw") else f"short_{shorts_done + 1}"
             hours = config.PEAK_SLOTS.get(key)
             if hours is None:
@@ -544,7 +547,8 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="verify FFmpeg and Python packages, then exit")
     ap.add_argument("--theme", choices=list(config.THEMES), default=None, help="force a theme (single video)")
     ap.add_argument("--publish-schedule", default=config.PUBLISH_SCHEDULE,
-                    help="daily batch: 'peak' (peak-hour slots), hours between videos, or 0 (all at once)")
+                    help="daily batch: 'now' (public once built, never at night), 'peak' (peak-hour slots), "
+                         "hours between videos, or 0 (all at once, any hour)")
     ap.add_argument("--script", metavar="FILE",
                     help="use this script JSON (still fact-checked) for the single video, or the daily Short")
     ap.add_argument("--long-script", metavar="FILE", help="daily batch: script JSON for the long video")
