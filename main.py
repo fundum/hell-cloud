@@ -287,31 +287,40 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
     return script
 
 
+_started = datetime.now(timezone.utc)
 _last_live: datetime | None = None    # when this run last made a video public
 
 
-def wait_for_gap(args: argparse.Namespace, kind: str) -> datetime | None:
-    """"now" schedule: hold a finished video until PUBLISH_GAP_HOURS after the previous one.
-    Returns None = upload it now, or the next day's slot when the gap would end at night."""
-    if str(args.publish_schedule).strip().lower() != "now" or args.privacy != "public" or _last_live is None:
+def wait_for_slot(args: argparse.Namespace, kind: str, at_slot: bool = True) -> datetime | str | None:
+    """"now" schedule: hold a finished video until its slot today, and PUBLISH_GAP_HOURS after the previous one.
+    Returns None = upload it now, "later" = this job may not run that long, or the next day's slot
+    when it would go out at night."""
+    if str(args.publish_schedule).strip().lower() != "now" or args.privacy != "public":
         return None
     now = datetime.now(timezone.utc)
-    due = max(now, _last_live + timedelta(hours=config.PUBLISH_GAP_HOURS))
     offset = timedelta(hours=config.PEAK_TIMEZONE_OFFSET_HOURS)
+    slot_hours = config.PEAK_SLOTS.get(kind, config.PEAK_SLOTS.get("short_1", 10.0))
+    due = now
+    if at_slot:
+        today = (now + offset).replace(hour=0, minute=0, second=0, microsecond=0)
+        due = max(due, today + timedelta(hours=slot_hours) - offset)
+    if _last_live is not None:
+        due = max(due, _last_live + timedelta(hours=config.PUBLISH_GAP_HOURS))
     local = due + offset
     if not config.DAY_STARTS <= local.hour < config.DAY_ENDS:
         midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
         days = 1 if local.hour >= config.DAY_ENDS else 0
-        slot_hours = config.PEAK_SLOTS.get(kind, config.PEAK_SLOTS.get("short_1", 19.0))
         return midnight + timedelta(days=days, hours=slot_hours) - offset
     if due > now:
-        log.info("Waiting until %s IST, to keep a gap between the videos", f"{local:%H:%M}")
+        if due > _started + timedelta(hours=config.MAX_RUN_HOURS):
+            return "later"
+        log.info("Waiting until %s IST to publish", f"{local:%H:%M}")
         time.sleep((due - now).total_seconds())
     return None
 
 
 def deliver(args: argparse.Namespace, script: dict, meta: dict, folder: Path, publish_at: datetime | None,
-            shorts: list[dict] | None = None, full: dict | None = None) -> str | None:
+            shorts: list[dict] | None = None, full: dict | None = None, at_slot: bool = True) -> str | None:
     """Upload a finished video from `folder`, add it to its playlists and note it in the history.
     When YouTube takes no more today, or with --hold, the video is marked "held" for the next run."""
     kind, fmt = meta.get("kind", meta["format"]), meta["format"]
@@ -329,7 +338,11 @@ def deliver(args: argparse.Namespace, script: dict, meta: dict, folder: Path, pu
 
     global _last_live
     if publish_at is None:
-        publish_at = wait_for_gap(args, kind)
+        publish_at = wait_for_slot(args, kind, at_slot)
+        if publish_at == "later":
+            script["held"] = True
+            log.info("Kept for its later time today: %s", script["title"])
+            return None
     description = meta["description"].replace(SHORTS_HERE + "\n\n", (shorts_block(shorts or []) + "\n\n").lstrip("\n"))
     if kind == "raw" and full and full.get("video_id"):
         script["full_video"] = {"id": full["video_id"], "title": full["title"]}
@@ -387,7 +400,7 @@ def save_waiting(folders: list[Path], shorts: list[dict], full: dict | None) -> 
     log.info("%d finished video(s) wait for the next daily run", len(folders))
 
 
-def publish_waiting(args: argparse.Namespace, slot) -> bool:
+def publish_waiting(args: argparse.Namespace, slot, at_slot: bool = True) -> bool:
     """Upload the finished videos of an earlier run. False when there is nothing (left) to publish."""
     waiting = read_json(config.PENDING_FILE)
     if not waiting:
@@ -404,7 +417,7 @@ def publish_waiting(args: argparse.Namespace, slot) -> bool:
     for i, (root, folder) in enumerate(found):
         meta, script = read_json(folder / config.METADATA_FILE.name), read_json(folder / config.SCRIPT_FILE.name)
         kind = meta.get("kind", meta["format"])
-        deliver(args, script, meta, folder, slot(kind, i), shorts=shorts, full=full)
+        deliver(args, script, meta, folder, slot(kind, i), shorts=shorts, full=full, at_slot=at_slot)
         if script["held"]:
             left.append(folder)
         elif kind == "short":
@@ -493,9 +506,13 @@ def run_daily(args: argparse.Namespace) -> int:
             return None
         return max(base + i * gap, now)
 
-    if not (args.dry_run or args.hold or args.mock or args.script) and publish_waiting(args, slot):
-        post_channel_comments()
-        return 0
+    if not (args.dry_run or args.hold or args.mock or args.script):
+        folders = (read_json(config.PENDING_FILE) or {}).get("folders", [])
+        only_raw = bool(folders) and all(f.endswith("short_raw") for f in folders)
+        if publish_waiting(args, slot, at_slot=not only_raw):
+            post_channel_comments()
+            if not only_raw or config.PENDING_FILE.exists():    # a left-over raw Short does not replace today's story
+                return 0
     held: list[Path] = []
     queued = read_json(config.NEXT_STORY_FILE) or {}
     if queued.get("scripts") and not (args.dry_run or args.hold or args.mock or args.script):
@@ -581,11 +598,17 @@ def main() -> int:
     ap.add_argument("--script", metavar="FILE",
                     help="use this script JSON (still fact-checked) for the single video, or the daily Short")
     ap.add_argument("--long-script", metavar="FILE", help="daily batch: script JSON for the long video")
+    ap.add_argument("--publish-waiting", action="store_true",
+                    help="only publish the finished videos that wait, each at its time")
     ap.add_argument("--daily", action="store_true",
                     help="daily batch: 1 Short + its full-story long video (DAILY_PLAN=variety: 3 Shorts + 1 long)")
     args = ap.parse_args()
     if args.check:
         return 0 if environment_check() else 1
+    if args.publish_waiting:
+        publish_waiting(args, lambda kind, i: None)
+        post_channel_comments()
+        return 0
     if args.daily:
         return run_daily(args)
     run(args)

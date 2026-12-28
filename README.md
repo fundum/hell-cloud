@@ -197,15 +197,15 @@ To run it by hand, go to **Actions → Daily archive video → Run workflow**. M
 
 ### Daily schedule (cron-job.org)
 
-cron-job.org starts the workflow **every day at 5:00 PM IST (11:30 UTC)**. GitHub's built-in schedule is off, because it can start runs late or skip them on the free tier. Setup:
+cron-job.org starts the workflow **every day at 8:30 AM IST (03:00 UTC)**; the videos go public at 10 AM (Short), 1 PM (full video) and 5 PM (raw Short). GitHub's built-in schedule is off, because it can start runs late or skip them on the free tier. Setup:
 
 1. Create a fine-grained GitHub token limited to this repo, with the permission **Actions: Read and write**. Note its expiry date and renew it before then.
 2. On cron-job.org, create a job with these settings:
    - URL: `https://api.github.com/repos/fundum/hell-cloud/actions/workflows/daily_archive_video.yml/dispatches`
    - Method: `POST`
    - Headers: `Accept: application/vnd.github+json`, `Authorization: Bearer <token>`, `X-GitHub-Api-Version: 2022-11-28`, `Content-Type: application/json`
-   - Body: `{"ref":"main"}` (the workflow defaults: daily batch, public as soon as built)
-   - Schedule: every day at 11:30 UTC (or 17:00 with time zone Asia/Kolkata).
+   - Body: `{"ref":"main"}` (the workflow defaults: daily batch, public, each at its time)
+   - Schedule: every day at 03:00 UTC (or 08:30 with time zone Asia/Kolkata).
    - To test without uploading anything, use the body `{"ref":"main","inputs":{"dry_run":"true"}}` once, then switch it back.
 3. GitHub replies `204 No Content` when the run has started.
 
@@ -220,7 +220,7 @@ Everything is in `config.py`. These environment variables override the most comm
 | `GEMINI_MODEL` | `gemini-3.8-flash` | primary model (fallbacks are in config; retired models are skipped automatically) |
 | `TTS_VOICE` | `en-US-AndrewMultilingualNeural` | narrator (`en-GB-RyanNeural` is the fallback) |
 | `YOUTUBE_PRIVACY` | `public` | default privacy status |
-| `PUBLISH_SCHEDULE` | `now` | daily batch: `now` (public once built, `PUBLISH_GAP_HOURS` = 1.5 h apart, never at night), `peak` slots, hours between videos, or `0` |
+| `PUBLISH_SCHEDULE` | `now` | daily batch: `now` (uploaded as public at the slots; a slot already past: once built, `PUBLISH_GAP_HOURS` = 1.5 h apart, never at night), `peak` slots, hours between videos, or `0` |
 | `DAILY_PLAN` | `focused` | daily batch: `focused` (1 Short + full-story long) or `variety` (3 Shorts + 1 long) |
 | `THUMB_FOCUS_CIRCLE` | `true` | red circle (and arrow) on the thumbnail's intriguing object |
 | `RAW_SHORT` | `true` | daily real-footage Short (fact captions, original music, two spoken lines) after the long video |

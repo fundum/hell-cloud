@@ -478,7 +478,7 @@ RAW_AMBIENT_UNDER_MUSIC_DB = -20
 RAW_ZOOM = 0.08                    # slow push-in / pull-out per shot (8%)
 RAW_HOOK_FREEZE = 1.2              # the opening moment freezes for a beat (s)
 # Daily batch publishing (YouTube scheduled publishing).
-# "now" = public as soon as built (at night: the next peak slots); "peak" = fixed peak-hour slots below; a number = that many hours between videos;
+# "now" = uploaded as public at the slots below, by a run that waits for them (a slot already past: at once); "peak" = fixed peak-hour slots below; a number = that many hours between videos;
 # "0" = everything public as soon as it uploads, at any hour.
 PUBLISH_SCHEDULE = os.getenv("PUBLISH_SCHEDULE", "now")
 PEAK_TIMEZONE_OFFSET_HOURS = 5.5   # slots are written in IST (UTC+5:30)
@@ -488,9 +488,9 @@ PEAK_TIMEZONE_OFFSET_HOURS = 5.5   # slots are written in IST (UTC+5:30)
 DAILY_PLAN = os.getenv("DAILY_PLAN", "focused")
 PEAK_SLOTS_BY_PLAN = {              # the times the channel owner chose; nothing goes public at night
     "focused": {
-        "raw":     9.0,    # 9:00 AM IST - morning Short (raw footage)
-        "long":    15.0,   # 3:00 PM IST - time to be processed and indexed before the evening peak
-        "short_1": 19.0,   # 7:00 PM IST - evening Short, the full video is already live
+        "short_1": 10.0,   # 10:00 AM IST - story Short
+        "long":    13.0,   # 1:00 PM IST - full video
+        "raw":     17.0,   # 5:00 PM IST - raw-footage Short, the full video is already live
     },
     "variety": {
         "short_1": 9.0,
@@ -500,6 +500,7 @@ PEAK_SLOTS_BY_PLAN = {              # the times the channel owner chose; nothing
     },
 }
 PUBLISH_GAP_HOURS = float(os.getenv("PUBLISH_GAP_HOURS", "1.5"))   # "now": pause between two videos going public
+MAX_RUN_HOURS = 5.2                # GitHub stops a job after 6 h: a later slot is left to the second job
 DAY_STARTS, DAY_ENDS = 8, 22       # IST hours in which "now" may publish
 PEAK_LAST_HOUR = 14.0              # a run that starts after 2 PM IST makes the next day's videos
 PEAK_SLOTS = PEAK_SLOTS_BY_PLAN.get(DAILY_PLAN, PEAK_SLOTS_BY_PLAN["focused"])
