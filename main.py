@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -286,6 +287,29 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
     return script
 
 
+_last_live: datetime | None = None    # when this run last made a video public
+
+
+def wait_for_gap(args: argparse.Namespace, kind: str) -> datetime | None:
+    """"now" schedule: hold a finished video until PUBLISH_GAP_HOURS after the previous one.
+    Returns None = upload it now, or the next day's slot when the gap would end at night."""
+    if str(args.publish_schedule).strip().lower() != "now" or args.privacy != "public" or _last_live is None:
+        return None
+    now = datetime.now(timezone.utc)
+    due = max(now, _last_live + timedelta(hours=config.PUBLISH_GAP_HOURS))
+    offset = timedelta(hours=config.PEAK_TIMEZONE_OFFSET_HOURS)
+    local = due + offset
+    if not config.DAY_STARTS <= local.hour < config.DAY_ENDS:
+        midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+        days = 1 if local.hour >= config.DAY_ENDS else 0
+        slot_hours = config.PEAK_SLOTS.get(kind, config.PEAK_SLOTS.get("short_1", 19.0))
+        return midnight + timedelta(days=days, hours=slot_hours) - offset
+    if due > now:
+        log.info("Waiting until %s IST, to keep a gap between the videos", f"{local:%H:%M}")
+        time.sleep((due - now).total_seconds())
+    return None
+
+
 def deliver(args: argparse.Namespace, script: dict, meta: dict, folder: Path, publish_at: datetime | None,
             shorts: list[dict] | None = None, full: dict | None = None) -> str | None:
     """Upload a finished video from `folder`, add it to its playlists and note it in the history.
@@ -303,6 +327,9 @@ def deliver(args: argparse.Namespace, script: dict, meta: dict, folder: Path, pu
         return None
     from scripts import youtube_uploader
 
+    global _last_live
+    if publish_at is None:
+        publish_at = wait_for_gap(args, kind)
     description = meta["description"].replace(SHORTS_HERE + "\n\n", (shorts_block(shorts or []) + "\n\n").lstrip("\n"))
     if kind == "raw" and full and full.get("video_id"):
         script["full_video"] = {"id": full["video_id"], "title": full["title"]}
@@ -326,6 +353,8 @@ def deliver(args: argparse.Namespace, script: dict, meta: dict, folder: Path, pu
         **meta, "description": description, "video_id": video_id,
         **({"publish_at": publish_at.isoformat()} if publish_at else {})})
     script["video_id"], script["live_from"] = video_id, publish_at
+    if publish_at is None:
+        _last_live = datetime.now(timezone.utc)
     update_history(script, fmt, video_id, False)
     return video_id
 

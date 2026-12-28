@@ -220,7 +220,7 @@ Everything is in `config.py`. These environment variables override the most comm
 | `GEMINI_MODEL` | `gemini-3.8-flash` | primary model (fallbacks are in config; retired models are skipped automatically) |
 | `TTS_VOICE` | `en-US-AndrewMultilingualNeural` | narrator (`en-GB-RyanNeural` is the fallback) |
 | `YOUTUBE_PRIVACY` | `public` | default privacy status |
-| `PUBLISH_SCHEDULE` | `now` | daily batch: `now` (public once built, never at night), `peak` slots, hours between videos, or `0` |
+| `PUBLISH_SCHEDULE` | `now` | daily batch: `now` (public once built, `PUBLISH_GAP_HOURS` = 1.5 h apart, never at night), `peak` slots, hours between videos, or `0` |
 | `DAILY_PLAN` | `focused` | daily batch: `focused` (1 Short + full-story long) or `variety` (3 Shorts + 1 long) |
 | `THUMB_FOCUS_CIRCLE` | `true` | red circle (and arrow) on the thumbnail's intriguing object |
 | `RAW_SHORT` | `true` | daily real-footage Short (fact captions, original music, two spoken lines) after the long video |

@@ -499,6 +499,7 @@ PEAK_SLOTS_BY_PLAN = {              # the times the channel owner chose; nothing
         "long":    20.0,   # after the Shorts it combines
     },
 }
+PUBLISH_GAP_HOURS = float(os.getenv("PUBLISH_GAP_HOURS", "1.5"))   # "now": pause between two videos going public
 DAY_STARTS, DAY_ENDS = 8, 22       # IST hours in which "now" may publish
 PEAK_LAST_HOUR = 14.0              # a run that starts after 2 PM IST makes the next day's videos
 PEAK_SLOTS = PEAK_SLOTS_BY_PLAN.get(DAILY_PLAN, PEAK_SLOTS_BY_PLAN["focused"])

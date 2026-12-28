@@ -21,7 +21,7 @@ on:
         options: [public, unlisted, private]
         default: public
       publish_schedule:
-        description: "Daily batch: now (public as soon as built, never at night), peak (peak-hour slots), or hours between videos"
+        description: "Daily batch: now (public once built, with a gap between videos, never at night), peak (peak-hour slots), or hours between videos"
         type: string
         default: "now"
       scripts:
@@ -52,7 +52,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 345   # includes the pauses between the videos
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
