@@ -45,13 +45,13 @@ A photo is used where it is honest and better than film: a real person when the 
 
 Each video goes public at a fixed time in India, never at night. The two Shorts are hours apart so they don't compete, and the long video sits between them:
 
-| Video | IST | US Eastern |
+| Start (cron-job.org) | UTC | What goes online |
 |---|---|---|
-| Raw-footage Short | 9:00 AM | 10:30 PM, day before |
-| Long video (full story) | 3:00 PM | 4:30 AM |
-| Short | 7:00 PM | 8:30 AM |
+| 10:00 AM IST | 4:30 | Short |
+| 1:00 PM IST | 7:30 | Long video (full story) |
+| 5:00 PM IST | 11:30 | Raw-footage Short; then the next day's three videos are built |
 
-Both upload straight away and YouTube publishes each at its time, so nothing waits on GitHub. The 5 PM run makes the next day's videos. A run that starts before 2 PM IST uses the same day; a slot that has already passed then goes public immediately. Edit `PEAK_SLOTS_BY_PLAN` in `config.py` to change the times. To go back to 3 Shorts (one per theme) + 1 long video with 3 chapters, set `DAILY_PLAN=variety`.
+Every start uploads exactly **one** video, directly as public: the next finished one, a few minutes after the start. Nothing is uploaded as private or scheduled. Finished videos wait in the GitHub artifact of the run that built them (`state/pending.json`). When none waits, the start builds a new set first and uploads its first video, about 45 minutes later. To go back to 3 Shorts (one per theme) + 1 long video with 3 chapters, set `DAILY_PLAN=variety` and use four starts.
 
 **How the channel tells YouTube "we take you back in time":**
 - Every long video opens with "This is Back to the 1900s. Let's go back to <year>." and ends with a question, idea or real quote to think about (also shown on screen), then "Tell us what you think in the comments, and come back to the 1900s with us tomorrow."
@@ -197,15 +197,15 @@ To run it by hand, go to **Actions → Daily archive video → Run workflow**. M
 
 ### Daily schedule (cron-job.org)
 
-cron-job.org starts the workflow **every day at 8:30 AM IST (03:00 UTC)**; the videos go public at 10 AM (Short), 1 PM (full video) and 5 PM (raw Short). GitHub's built-in schedule is off, because it can start runs late or skip them on the free tier. Setup:
+cron-job.org starts the workflow **every day at 10 AM, 1 PM and 5 PM IST** (crontab `30 4,7,11 * * *` in UTC); every start uploads one video. GitHub's built-in schedule is off, because it can start runs late or skip them on the free tier. Setup:
 
 1. Create a fine-grained GitHub token limited to this repo, with the permission **Actions: Read and write**. Note its expiry date and renew it before then.
 2. On cron-job.org, create a job with these settings:
    - URL: `https://api.github.com/repos/fundum/hell-cloud/actions/workflows/daily_archive_video.yml/dispatches`
    - Method: `POST`
    - Headers: `Accept: application/vnd.github+json`, `Authorization: Bearer <token>`, `X-GitHub-Api-Version: 2022-11-28`, `Content-Type: application/json`
-   - Body: `{"ref":"main"}` (the workflow defaults: daily batch, public, each at its time)
-   - Schedule: every day at 03:00 UTC (or 08:30 with time zone Asia/Kolkata).
+   - Body: `{"ref":"main"}` (the workflow defaults: the next video, directly public)
+   - Schedule: `30 4,7,11 * * *` (time zone UTC).
    - To test without uploading anything, use the body `{"ref":"main","inputs":{"dry_run":"true"}}` once, then switch it back.
 3. GitHub replies `204 No Content` when the run has started.
 
@@ -220,7 +220,6 @@ Everything is in `config.py`. These environment variables override the most comm
 | `GEMINI_MODEL` | `gemini-3.8-flash` | primary model (fallbacks are in config; retired models are skipped automatically) |
 | `TTS_VOICE` | `en-US-AndrewMultilingualNeural` | narrator (`en-GB-RyanNeural` is the fallback) |
 | `YOUTUBE_PRIVACY` | `public` | default privacy status |
-| `PUBLISH_SCHEDULE` | `now` | daily batch: `now` (uploaded as public at the slots; a slot already past: once built, `PUBLISH_GAP_HOURS` = 1.5 h apart, never at night), `peak` slots, hours between videos, or `0` |
 | `DAILY_PLAN` | `focused` | daily batch: `focused` (1 Short + full-story long) or `variety` (3 Shorts + 1 long) |
 | `THUMB_FOCUS_CIRCLE` | `true` | red circle (and arrow) on the thumbnail's intriguing object |
 | `RAW_SHORT` | `true` | daily real-footage Short (fact captions, original music, two spoken lines) after the long video |

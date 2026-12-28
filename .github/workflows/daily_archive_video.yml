@@ -1,6 +1,6 @@
 name: Daily archive video
 
-# Started every day at 8:30 AM IST by cron-job.org (see README), or by hand.
+# Started at 10 AM, 1 PM and 5 PM IST by cron-job.org; every start uploads one video, directly as public (see README), or by hand.
 # Runs without inputs use the defaults below: daily batch (1 Short + its full-story long video), public, real upload.
 on:
   workflow_dispatch:
@@ -20,10 +20,6 @@ on:
         type: choice
         options: [public, unlisted, private]
         default: public
-      publish_schedule:
-        description: "Daily batch: now (uploaded as public at 10 AM, 1 PM and 5 PM IST; a time already past = once built, with a gap), peak (peak-hour slots), or hours between videos"
-        type: string
-        default: "now"
       scripts:
         description: "Daily mode: folder with short.json + long.json to use instead of writing new scripts"
         type: string
@@ -52,7 +48,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 345   # includes the pauses between the videos
+    timeout-minutes: 240
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
@@ -119,7 +115,7 @@ jobs:
         env:
           SCRIPTS: ${{ inputs.scripts }}
         run: |
-          ARGS="--privacy ${{ inputs.privacy || 'public' }} --publish-schedule ${{ inputs.publish_schedule || 'now' }}"
+          ARGS="--privacy ${{ inputs.privacy || 'public' }}"
           if [ "${{ inputs.mode || 'daily' }}" = "daily" ]; then
             ARGS="$ARGS --daily"
             if [ -n "$SCRIPTS" ]; then ARGS="$ARGS --script $SCRIPTS/short.json --long-script $SCRIPTS/long.json"; fi
@@ -152,61 +148,6 @@ jobs:
 
       - name: Commit history
         if: always()
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A state
-          if git diff --cached --quiet; then echo "No history change"; exit 0; fi
-          git commit -m "chore: record video in history [skip ci]"
-          for i in 1 2 3; do
-            git pull --rebase origin "${GITHUB_REF_NAME}" && git push && break
-            sleep 5
-          done
-
-  # A job may run 6 hours at most, so the last video of the day (5 PM IST) gets its own job.
-  publish_later:
-    needs: build
-    if: ${{ !cancelled() && !inputs.dry_run && !inputs.hold }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 345
-    env:
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
-      PYTHONUNBUFFERED: "1"
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref_name }}      # with the state the first job committed
-
-      - name: Fetch the waiting video
-        id: waiting
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          RUN=$(python3 -c "import json,os; p='state/pending.json'; print(json.load(open(p))['run'] if os.path.exists(p) else '')")
-          if [ "$RUN" != "${{ github.run_id }}" ]; then echo "Nothing waits"; exit 0; fi
-          for i in 1 2 3; do
-            rm -rf pending
-            gh run download "$RUN" --name "video-${{ github.run_number }}" --dir pending && break
-            sleep 10
-          done
-          [ -d pending ] || exit 1
-          echo "found=yes" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-python@v5
-        if: steps.waiting.outputs.found == 'yes'
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: Publish it at its time
-        if: steps.waiting.outputs.found == 'yes'
-        run: |
-          pip install -q -r requirements.txt
-          python main.py --publish-waiting --privacy ${{ inputs.privacy || 'public' }} --publish-schedule ${{ inputs.publish_schedule || 'now' }}
-
-      - name: Commit history
-        if: always() && steps.waiting.outputs.found == 'yes'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

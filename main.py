@@ -15,7 +15,6 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -243,7 +242,7 @@ def contact_sheet(video: Path, out: Path) -> None:
 
 
 def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = None,
-        stories: list[dict] | None = None, publish_at: datetime | None = None) -> dict:
+        stories: list[dict] | None = None) -> dict:
     """Build (and optionally upload) one video. Returns its script + video id."""
     from scripts import fetch_archive, generate_script, generate_voice, render_video
 
@@ -282,45 +281,13 @@ def run(args: argparse.Namespace, fmt: str | None = None, theme: str | None = No
     }
     write_json(config.METADATA_FILE, meta)
     log.info("=== 5/5 Upload ===")
-    deliver(args, script, meta, config.OUTPUT_DIR, publish_at, shorts=stories)
+    deliver(args, script, meta, config.OUTPUT_DIR, shorts=stories)
     log.info("Done: %s -> %s", script["title"], config.FINAL_VIDEO)
     return script
 
 
-_started = datetime.now(timezone.utc)
-_last_live: datetime | None = None    # when this run last made a video public
-
-
-def wait_for_slot(args: argparse.Namespace, kind: str, at_slot: bool = True) -> datetime | str | None:
-    """"now" schedule: hold a finished video until its slot today, and PUBLISH_GAP_HOURS after the previous one.
-    Returns None = upload it now, "later" = this job may not run that long, or the next day's slot
-    when it would go out at night."""
-    if str(args.publish_schedule).strip().lower() != "now" or args.privacy != "public":
-        return None
-    now = datetime.now(timezone.utc)
-    offset = timedelta(hours=config.PEAK_TIMEZONE_OFFSET_HOURS)
-    slot_hours = config.PEAK_SLOTS.get(kind, config.PEAK_SLOTS.get("short_1", 10.0))
-    due = now
-    if at_slot:
-        today = (now + offset).replace(hour=0, minute=0, second=0, microsecond=0)
-        due = max(due, today + timedelta(hours=slot_hours) - offset)
-    if _last_live is not None:
-        due = max(due, _last_live + timedelta(hours=config.PUBLISH_GAP_HOURS))
-    local = due + offset
-    if not config.DAY_STARTS <= local.hour < config.DAY_ENDS:
-        midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
-        days = 1 if local.hour >= config.DAY_ENDS else 0
-        return midnight + timedelta(days=days, hours=slot_hours) - offset
-    if due > now:
-        if due > _started + timedelta(hours=config.MAX_RUN_HOURS):
-            return "later"
-        log.info("Waiting until %s IST to publish", f"{local:%H:%M}")
-        time.sleep((due - now).total_seconds())
-    return None
-
-
-def deliver(args: argparse.Namespace, script: dict, meta: dict, folder: Path, publish_at: datetime | None,
-            shorts: list[dict] | None = None, full: dict | None = None, at_slot: bool = True) -> str | None:
+def deliver(args: argparse.Namespace, script: dict, meta: dict, folder: Path,
+            shorts: list[dict] | None = None, full: dict | None = None) -> str | None:
     """Upload a finished video from `folder`, add it to its playlists and note it in the history.
     When YouTube takes no more today, or with --hold, the video is marked "held" for the next run."""
     kind, fmt = meta.get("kind", meta["format"]), meta["format"]
@@ -336,25 +303,13 @@ def deliver(args: argparse.Namespace, script: dict, meta: dict, folder: Path, pu
         return None
     from scripts import youtube_uploader
 
-    global _last_live
-    if publish_at is None:
-        publish_at = wait_for_slot(args, kind, at_slot)
-        if publish_at == "later":
-            script["held"] = True
-            log.info("Kept for its later time today: %s", script["title"])
-            return None
     description = meta["description"].replace(SHORTS_HERE + "\n\n", (shorts_block(shorts or []) + "\n\n").lstrip("\n"))
     if kind == "raw" and full and full.get("video_id"):
         script["full_video"] = {"id": full["video_id"], "title": full["title"]}
-        live = full.get("live_from")
-        later = ""
-        if live and live > (publish_at or datetime.now(timezone.utc)):   # this Short is public before the full video
-            ist = live + timedelta(hours=config.PEAK_TIMEZONE_OFFSET_HOURS)
-            later = f" (live from {ist.hour % 12 or 12}:{ist:%M %p} IST, {ist:%B} {ist.day})"
-        description = f"\u25B6 Full story: https://youtu.be/{full['video_id']}{later}\n\n{description}"
+        description = f"\u25B6 Full story: https://youtu.be/{full['video_id']}\n\n{description}"
     try:
         video_id = youtube_uploader.upload(folder / config.FINAL_VIDEO.name, meta["title"], description, meta["tags"],
-                                           folder / config.THUMBNAIL_FILE.name, args.privacy, publish_at=publish_at)
+                                           folder / config.THUMBNAIL_FILE.name, args.privacy)
     except youtube_uploader.UploadLimit as exc:
         script["held"] = True
         log.warning("%s: \"%s\" is kept and will be published by the next daily run", exc, script["title"])
@@ -363,11 +318,8 @@ def deliver(args: argparse.Namespace, script: dict, meta: dict, folder: Path, pu
         kind, [config.PLAYLIST_LONG, config.PLAYLIST_BY_THEME.get(script.get("theme"), "")])
     youtube_uploader.add_to_playlists(video_id, [p for p in playlists if p])
     write_json(folder / config.METADATA_FILE.name, {
-        **meta, "description": description, "video_id": video_id,
-        **({"publish_at": publish_at.isoformat()} if publish_at else {})})
-    script["video_id"], script["live_from"] = video_id, publish_at
-    if publish_at is None:
-        _last_live = datetime.now(timezone.utc)
+        **meta, "description": description, "video_id": video_id})
+    script["video_id"] = video_id
     update_history(script, fmt, video_id, False)
     return video_id
 
@@ -400,8 +352,8 @@ def save_waiting(folders: list[Path], shorts: list[dict], full: dict | None) -> 
     log.info("%d finished video(s) wait for the next daily run", len(folders))
 
 
-def publish_waiting(args: argparse.Namespace, slot, at_slot: bool = True) -> bool:
-    """Upload the finished videos of an earlier run. False when there is nothing (left) to publish."""
+def publish_next(args: argparse.Namespace) -> bool:
+    """Upload the next finished video of an earlier run, as public. False when nothing waits."""
     waiting = read_json(config.PENDING_FILE)
     if not waiting:
         return False
@@ -411,23 +363,28 @@ def publish_waiting(args: argparse.Namespace, slot, at_slot: bool = True) -> boo
         log.warning("The waiting videos could not be found any more; making new ones instead")
         config.PENDING_FILE.unlink(missing_ok=True)
         return False
-    log.info("Publishing %d finished video(s) from %s", len(found), waiting.get("date"))
-    shorts, left = list(waiting.get("shorts_online", [])), []
+    log.info("Publishing the next of %d finished video(s) from %s", len(found), waiting.get("date"))
+    shorts, left = list(waiting.get("shorts_online", [])), [folder for _, folder in found]
     full = (waiting.get("full_online") or [None])[0]
-    for i, (root, folder) in enumerate(found):
-        meta, script = read_json(folder / config.METADATA_FILE.name), read_json(folder / config.SCRIPT_FILE.name)
-        kind = meta.get("kind", meta["format"])
-        deliver(args, script, meta, folder, slot(kind, i), shorts=shorts, full=full, at_slot=at_slot)
-        if script["held"]:
-            left.append(folder)
-        elif kind == "short":
-            shorts.append(script)
-        elif kind == "long":
-            full = script
-            connect(shorts, script)
+    folder, tries = left[0], int(waiting.get("tries", 0)) + 1
+    meta, script = read_json(folder / config.METADATA_FILE.name), read_json(folder / config.SCRIPT_FILE.name)
+    kind = meta.get("kind", meta["format"])
+    try:
+        deliver(args, script, meta, folder, shorts=shorts, full=full)
+        if not script["held"]:      # held = YouTube's daily limit: the same video goes first next time
+            left, tries = left[1:], 0
+            if kind == "short":
+                shorts.append(script)
+            elif kind == "long":
+                full = script
+                connect(shorts, script)
+    except Exception as exc:
+        log.exception("Could not publish \"%s\" (try %d): %s", script.get("title"), tries, exc)
+        if script.get("video_id") or tries >= 3:        # online already, or hopeless: never block the queue
+            left, tries = left[1:], 0
     config.PENDING_FILE.unlink(missing_ok=True)
     if left:
-        write_json(config.PENDING_FILE, {**waiting, "folders": [f.relative_to(found[0][0]).as_posix() for f in left],
+        write_json(config.PENDING_FILE, {**waiting, "tries": tries, "folders": [f.relative_to(found[0][0]).as_posix() for f in left],
                    "shorts_online": _online(shorts), "full_online": _online([full] if full else [])})
     return True
 
@@ -440,7 +397,7 @@ def daily_themes(plan: str, day: datetime) -> list[str]:
     return [themes[day.toordinal() % len(themes)]]
 
 
-def run_raw(args: argparse.Namespace, long_script: dict, publish_at: datetime | None = None) -> dict | None:
+def run_raw(args: argparse.Namespace, long_script: dict) -> dict | None:
     """Build (and upload) the raw-footage Short from the long video's footage still in temp/."""
     from scripts import fetch_archive, raw_short, render_video
 
@@ -459,63 +416,31 @@ def run_raw(args: argparse.Namespace, long_script: dict, publish_at: datetime | 
             "video": str(config.FINAL_VIDEO), "thumbnail": str(config.THUMBNAIL_FILE), "kind": "raw"}
     write_json(config.METADATA_FILE, meta)
     write_json(config.SCRIPT_FILE, raw)
-    deliver(args, raw, meta, config.OUTPUT_DIR, publish_at, full=long_script)
+    deliver(args, raw, meta, config.OUTPUT_DIR, full=long_script)
     return raw
 
 
 def run_daily(args: argparse.Namespace) -> int:
     """focused (default): one Short + one long deep dive on the same story.
     variety: three Shorts (one per theme) + one long video with the three stories as chapters.
-    A failed Short does not stop the rest."""
+    A failed Short does not stop the rest.
+    Every start puts exactly one video on YouTube, directly as public: the next finished one. When none
+    waits, a new set is built, its first video goes online at once and the others wait for the next starts;
+    the start that uploads the last one also builds the next set."""
     done: list[dict] = []
     failures = 0
     if not args.dry_run:
         post_channel_comments()
-    schedule = str(args.publish_schedule).strip().lower()
-    run_day = datetime.now(timezone.utc) + timedelta(hours=config.PEAK_TIMEZONE_OFFSET_HOURS)
-    run_midnight = (run_day.replace(hour=0, minute=0, second=0, microsecond=0)
-                    - timedelta(hours=config.PEAK_TIMEZONE_OFFSET_HOURS))  # IST midnight, in UTC
-    late_run = datetime.now(timezone.utc) > run_midnight + timedelta(hours=config.PEAK_LAST_HOUR)
-    base: datetime | None = None   # first upload time (gap mode)
-    shorts_done = 0
-
-    def slot(kind: str, i: int) -> datetime | None:
-        """When video i (kind 'short'/'long') should go public; None = immediately."""
-        nonlocal base
-        if args.dry_run or args.hold or schedule in ("0", "none", ""):
-            return None
-        now = datetime.now(timezone.utc)
-        hour = (now + timedelta(hours=config.PEAK_TIMEZONE_OFFSET_HOURS)).hour
-        if schedule == "now" and config.DAY_STARTS <= hour < config.DAY_ENDS:
-            return None
-        if schedule in ("now", "peak"):     # "now" at night waits for the next slots
-            key = kind if kind in ("long", "raw") else f"short_{shorts_done + 1}"
-            hours = config.PEAK_SLOTS.get(key)
-            if hours is None:
-                return None
-            when = run_midnight + timedelta(hours=hours, days=1 if late_run else 0)    # never at night
-            if when > now + timedelta(minutes=10):
-                return when
-            return None
-        try:  # numeric gap in hours
-            gap = timedelta(hours=float(schedule))
-        except ValueError:
-            return None
-        if base is None:
-            base = now
-            return None
-        return max(base + i * gap, now)
-
-    if not (args.dry_run or args.hold or args.mock or args.script):
-        folders = (read_json(config.PENDING_FILE) or {}).get("folders", [])
-        only_raw = bool(folders) and all(f.endswith("short_raw") for f in folders)
-        if publish_waiting(args, slot, at_slot=not only_raw):
-            post_channel_comments()
-            if not only_raw or config.PENDING_FILE.exists():    # a left-over raw Short does not replace today's story
-                return 0
+    run_day = datetime.now(timezone.utc) + timedelta(hours=config.TIMEZONE_OFFSET_HOURS)
+    direct = not (args.dry_run or args.hold or args.mock or args.script)
+    if direct and publish_next(args):
+        post_channel_comments()
+        if config.PENDING_FILE.exists():
+            return 0
+        args.hold = True            # today's upload is done: the new set waits for the next starts
     held: list[Path] = []
     queued = read_json(config.NEXT_STORY_FILE) or {}
-    if queued.get("scripts") and not (args.dry_run or args.hold or args.mock or args.script):
+    if queued.get("scripts") and direct:
         folder = config.ROOT / queued["scripts"]
         config.NEXT_STORY_FILE.unlink(missing_ok=True)      # tried once; a problem never blocks later days
         if (folder / "short.json").exists() and (folder / "long.json").exists():
@@ -534,19 +459,18 @@ def run_daily(args: argparse.Namespace) -> int:
             return run(args, *a, **kw)
 
     def keep(script: dict, label: str) -> None:
+        if direct:
+            args.hold = True        # one upload per start
         folder = archive_outputs(label)
         if script.get("held"):
             held.append(folder)
 
-    plan = config.DAILY_PLAN if config.DAILY_PLAN in config.PEAK_SLOTS_BY_PLAN else "focused"
+    plan = config.DAILY_PLAN if config.DAILY_PLAN in ("focused", "variety") else "focused"
     themes = daily_themes(plan, run_day)
     log.info("Daily plan: %s (themes: %s)", plan, ", ".join(themes))
-    slot_index = 0
     for theme in themes:
         try:
-            script = build("short", theme, publish_at=slot("short", slot_index))
-            slot_index += 1
-            shorts_done += 1
+            script = build("short", theme)
             keep(script, f"short_{theme}")
             done.append(script)
         except Exception as exc:
@@ -557,7 +481,7 @@ def run_daily(args: argparse.Namespace) -> int:
             stories = None
         else:
             stories = done or None  # with no Shorts, Gemini picks the stories itself
-        long_script = build("long", None, stories, publish_at=slot("long", max(slot_index, len(themes))))
+        long_script = build("long", None, stories)
         connect(done, long_script)
         keep(long_script, "long_full_story" if len(themes) == 1 else "long_compilation")
     except Exception as exc:
@@ -566,7 +490,7 @@ def run_daily(args: argparse.Namespace) -> int:
         log.exception("Long-form video failed: %s", exc)
     if long_script and config.RAW_SHORT and len(themes) == 1:
         try:  # third video: the story's key film moments, no narration
-            raw = run_raw(args, long_script, publish_at=slot("raw", len(themes) + 1))
+            raw = run_raw(args, long_script)
             if raw:
                 keep(raw, "short_raw")
         except Exception as exc:
@@ -592,23 +516,14 @@ def main() -> int:
     ap.add_argument("--keep-temp", action="store_true", help="do not clear temp/ before running")
     ap.add_argument("--check", action="store_true", help="verify FFmpeg and Python packages, then exit")
     ap.add_argument("--theme", choices=list(config.THEMES), default=None, help="force a theme (single video)")
-    ap.add_argument("--publish-schedule", default=config.PUBLISH_SCHEDULE,
-                    help="daily batch: 'now' (public once built, never at night), 'peak' (peak-hour slots), "
-                         "hours between videos, or 0 (all at once, any hour)")
     ap.add_argument("--script", metavar="FILE",
                     help="use this script JSON (still fact-checked) for the single video, or the daily Short")
     ap.add_argument("--long-script", metavar="FILE", help="daily batch: script JSON for the long video")
-    ap.add_argument("--publish-waiting", action="store_true",
-                    help="only publish the finished videos that wait, each at its time")
     ap.add_argument("--daily", action="store_true",
                     help="daily batch: 1 Short + its full-story long video (DAILY_PLAN=variety: 3 Shorts + 1 long)")
     args = ap.parse_args()
     if args.check:
         return 0 if environment_check() else 1
-    if args.publish_waiting:
-        publish_waiting(args, lambda kind, i: None)
-        post_channel_comments()
-        return 0
     if args.daily:
         return run_daily(args)
     run(args)
