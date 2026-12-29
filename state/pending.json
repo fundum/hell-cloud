@@ -3,11 +3,15 @@
   "artifact": "video-15",
   "date": "2026-12-28",
   "folders": [
-    "output/runs/2026-12-28_short_wait_that_was_real",
     "output/runs/2026-12-28_long_full_story",
     "output/runs/2026-12-28_short_raw"
   ],
-  "shorts_online": [],
+  "shorts_online": [
+    {
+      "video_id": "T3T7diUas9g",
+      "title": "1897: The Steel Bullets That Shot New York's Mail"
+    }
+  ],
   "full_online": [],
   "corrections": {
     "2026-12-28_short_raw": {
@@ -16,5 +20,6 @@
         "What you're seeing:": "The story in this Short (the old film shows streets and offices of the past, not the tubes themselves):"
       }
     }
-  }
+  },
+  "tries": 0
 }
