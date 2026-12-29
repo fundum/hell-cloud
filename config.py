@@ -481,6 +481,7 @@ TIMEZONE_OFFSET_HOURS = 5.5        # IST; decides which day (and theme) it is
 # Daily plan: "focused" = 1 Short + 1 long deep dive on the SAME story (theme rotates
 # by day); "variety" = 3 Shorts (one per theme) + 1 long video with 3 chapters.
 DAILY_PLAN = os.getenv("DAILY_PLAN", "focused")
+YOUTUBE_CHANNEL_ID = "UCiQd9roXOktxL0cUqdIUiiw"   # the only channel that may get uploads and comments
 YOUTUBE_CATEGORY_ID = "27"         # Education
 YOUTUBE_SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",

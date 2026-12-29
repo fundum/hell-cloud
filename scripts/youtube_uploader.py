@@ -117,6 +117,9 @@ def upload(video: Path, title: str, description: str, tags: list[str],
         raise ValueError(f"invalid privacy status {privacy!r}")
     creds = load_credentials()
     yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
+    mine = [c["id"] for c in yt.channels().list(part="id", mine=True).execute().get("items", [])]
+    if config.YOUTUBE_CHANNEL_ID not in mine:
+        raise RuntimeError(f"This login belongs to another channel ({mine}); nothing was uploaded")
     body = {
         "snippet": {
             "title": clean_text(title, 100),
@@ -273,8 +276,9 @@ def post_comments(comments: dict[str, str]) -> list[str]:
     from googleapiclient.discovery import build
 
     yt = build("youtube", "v3", credentials=load_credentials(), cache_discovery=False)
-    items = yt.videos().list(part="status", id=",".join(comments)).execute().get("items", [])
-    public = {it["id"] for it in items if it["status"]["privacyStatus"] == "public"}
+    items = yt.videos().list(part="status,snippet", id=",".join(comments)).execute().get("items", [])
+    public = {it["id"] for it in items if it["status"]["privacyStatus"] == "public"
+              and it["snippet"]["channelId"] == config.YOUTUBE_CHANNEL_ID}
     done = []
     for vid, text in comments.items():
         if vid not in public:
