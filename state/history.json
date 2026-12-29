@@ -378,6 +378,26 @@
       "dry_run": false,
       "comment": "💬 In our world of instant digital messages, would you still prefer waiting for a handwritten letter that flew beneath the city? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s",
       "commented": true
+    },
+    {
+      "date": "2026-12-29",
+      "title": "1897: The Steel Bullets Flying Beneath New York Streets",
+      "topic_key": "nyc-pneumatic-tube-mail-full",
+      "year": "1897",
+      "theme": "wait_that_was_real",
+      "format": "long",
+      "style": {
+        "kind": "long",
+        "format": "how_and_why",
+        "look": "gallery",
+        "voice": "en-GB-RyanNeural",
+        "mood": "curious",
+        "content": "knowledge"
+      },
+      "video_id": "5s8aCWYx2IM",
+      "dry_run": false,
+      "comment": "“This is the age of speed. Everything that makes for speed contributes to happiness and is a distinct gain to civilization.” - Senator Chauncey M. Depew\n\nWhat does this make you feel? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s",
+      "commented": true
     }
   ]
 }

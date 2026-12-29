@@ -3,7 +3,6 @@
   "artifact": "video-15",
   "date": "2026-12-28",
   "folders": [
-    "output/runs/2026-12-28_long_full_story",
     "output/runs/2026-12-28_short_raw"
   ],
   "shorts_online": [
@@ -12,7 +11,12 @@
       "title": "1897: The Steel Bullets That Shot New York's Mail"
     }
   ],
-  "full_online": [],
+  "full_online": [
+    {
+      "video_id": "5s8aCWYx2IM",
+      "title": "1897: The Steel Bullets Flying Beneath New York Streets"
+    }
+  ],
   "corrections": {
     "2026-12-28_short_raw": {
       "title": "1897: When New York's Mail Flew Underground",
