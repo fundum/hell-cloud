@@ -3,7 +3,6 @@
   "artifact": "video-18",
   "date": "2026-12-29",
   "folders": [
-    "output/runs/2026-12-29_long_full_story",
     "output/runs/2026-12-29_short_raw"
   ],
   "shorts_online": [
@@ -12,6 +11,11 @@
       "title": "1920s: When Coney Island Stopped Being an Island"
     }
   ],
-  "full_online": [],
+  "full_online": [
+    {
+      "video_id": "lVdnjuslev0",
+      "title": "1920s: How New York Buried the Water Around Coney Island"
+    }
+  ],
   "tries": 0
 }

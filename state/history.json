@@ -439,6 +439,26 @@
       "dry_run": false,
       "comment": "💬 Would you have preferred Coney Island as a wild, quiet island or a bustling seaside escape? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s",
       "commented": true
+    },
+    {
+      "date": "2026-12-30",
+      "title": "1920s: How New York Buried the Water Around Coney Island",
+      "topic_key": "coney-island-history-full",
+      "year": "1920s",
+      "theme": "open_archive",
+      "format": "long",
+      "style": {
+        "kind": "long",
+        "format": "countdown",
+        "look": "classic",
+        "voice": "en-US-AndrewMultilingualNeural",
+        "mood": "rising",
+        "content": "documentary"
+      },
+      "video_id": "lVdnjuslev0",
+      "dry_run": false,
+      "comment": "💬 Would you have preferred Coney Island as a wild, quiet island or a bustling seaside escape? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s",
+      "commented": true
     }
   ]
 }
