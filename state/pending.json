@@ -3,10 +3,15 @@
   "artifact": "video-18",
   "date": "2026-12-29",
   "folders": [
-    "output/runs/2026-12-29_short_open_archive",
     "output/runs/2026-12-29_long_full_story",
     "output/runs/2026-12-29_short_raw"
   ],
-  "shorts_online": [],
-  "full_online": []
+  "shorts_online": [
+    {
+      "video_id": "fz6WB40b_l8",
+      "title": "1920s: When Coney Island Stopped Being an Island"
+    }
+  ],
+  "full_online": [],
+  "tries": 0
 }
