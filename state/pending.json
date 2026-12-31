@@ -1,16 +1,12 @@
 {
-  "run": "52740945528",
-  "artifact": "video-21",
-  "date": "2026-12-30",
+  "run": "52923998111",
+  "artifact": "video-23",
+  "date": "2026-12-31",
   "folders": [
-    "output/runs/2026-12-30_short_raw"
+    "output/runs/2026-12-31_short_lost_nature_missions",
+    "output/runs/2026-12-31_long_full_story",
+    "output/runs/2026-12-31_short_raw"
   ],
   "shorts_online": [],
-  "full_online": [
-    {
-      "video_id": "csECswLXv-8",
-      "title": "1920s: The Men Who Cut Frozen Rivers for Your Kitchen"
-    }
-  ],
-  "tries": 0
+  "full_online": []
 }
