@@ -3,10 +3,15 @@
   "artifact": "video-26",
   "date": "2027-01-01",
   "folders": [
-    "output/runs/2027-01-01_short_wait_that_was_real",
     "output/runs/2027-01-01_long_full_story",
     "output/runs/2027-01-01_short_raw"
   ],
-  "shorts_online": [],
-  "full_online": []
+  "shorts_online": [
+    {
+      "video_id": "2tb6sCchpdA",
+      "title": "1933: When the Drive-In Theater Was Born"
+    }
+  ],
+  "full_online": [],
+  "tries": 0
 }
