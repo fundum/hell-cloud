@@ -3,7 +3,6 @@
   "artifact": "video-23",
   "date": "2026-12-31",
   "folders": [
-    "output/runs/2026-12-31_long_full_story",
     "output/runs/2026-12-31_short_raw"
   ],
   "shorts_online": [
@@ -12,6 +11,11 @@
       "title": "Dec 24, 1968: The First Color Earthrise from Space"
     }
   ],
-  "full_online": [],
+  "full_online": [
+    {
+      "video_id": "nBCp3QPjAdg",
+      "title": "1968: The Christmas Eve Earthrise That Changed Everything"
+    }
+  ],
   "tries": 0
 }

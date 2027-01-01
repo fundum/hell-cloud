@@ -538,6 +538,26 @@
       "dry_run": false,
       "comment": "💬 When you look at our fragile planet from space, what would you miss most about down here? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s",
       "commented": true
+    },
+    {
+      "date": "2027-01-01",
+      "title": "1968: The Christmas Eve Earthrise That Changed Everything",
+      "topic_key": "apollo-8-earthrise-1968-full",
+      "year": "1968",
+      "theme": "lost_nature_missions",
+      "format": "long",
+      "style": {
+        "kind": "long",
+        "format": "fact_file",
+        "look": "atomic",
+        "voice": "en-US-BrianMultilingualNeural",
+        "mood": "curious",
+        "content": "story"
+      },
+      "video_id": "nBCp3QPjAdg",
+      "dry_run": false,
+      "comment": "💬 If you could look back at the whole world from that far away, what would you want to carry home with you? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s",
+      "commented": true
     }
   ]
 }
