@@ -1,21 +1,12 @@
 {
-  "run": "53107250017",
-  "artifact": "video-26",
-  "date": "2027-01-01",
+  "run": "53266524466",
+  "artifact": "video-29",
+  "date": "2027-01-02",
   "folders": [
-    "output/runs/2027-01-01_short_raw"
+    "output/runs/2027-01-02_short_open_archive",
+    "output/runs/2027-01-02_long_full_story",
+    "output/runs/2027-01-02_short_raw"
   ],
-  "shorts_online": [
-    {
-      "video_id": "2tb6sCchpdA",
-      "title": "1933: When the Drive-In Theater Was Born"
-    }
-  ],
-  "full_online": [
-    {
-      "video_id": "dDxQ6dmDEgs",
-      "title": "1933: The Backyard Screen That Invented Drive-Ins"
-    }
-  ],
-  "tries": 0
+  "shorts_online": [],
+  "full_online": []
 }
