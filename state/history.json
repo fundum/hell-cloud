@@ -598,6 +598,26 @@
       "dry_run": false,
       "comment": "💬 Did you ever watch a movie from the front seat of a family car at a drive-in? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s",
       "commented": true
+    },
+    {
+      "date": "2027-01-02",
+      "title": "1933: The Backyard Screen That Invented Drive-Ins",
+      "topic_key": "drive-in-theater-history-full",
+      "year": "1933",
+      "theme": "wait_that_was_real",
+      "format": "long",
+      "style": {
+        "kind": "long",
+        "format": "promise_and_truth",
+        "look": "classic",
+        "voice": "en-US-AvaMultilingualNeural",
+        "mood": "hopeful",
+        "content": "facts"
+      },
+      "video_id": "dDxQ6dmDEgs",
+      "dry_run": false,
+      "comment": "💬 Would you trade a quiet evening at home for a movie under the open night sky from the front seat of a car? Tell us below 👇\n\nIf this took you back in time, subscribe for a new story from the 1900s every day. #BackToThe1900s",
+      "commented": true
     }
   ]
 }
